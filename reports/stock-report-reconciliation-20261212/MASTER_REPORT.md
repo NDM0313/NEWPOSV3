@@ -19,11 +19,28 @@ The 2026-12-13 00:46 PKT server pass is now in `docs/safety/BACKUP_HARDENING_PLA
 
 ## Reporting-only release
 
-Branch `release/reporting-only` at `35124272d4b544e2b91c801d2056956ce0be5fe0`, cut from main `078e4965`. It contains the stock report, the net-sold ledger total, bill reference, packing, and attachment preview. It does not contain posting, migrations, repair scripts, backup scripts, or the Safety Center. Production has no `get_stock_report_lifecycle`, so the page reads paginated `stock_movements`. Sale lines are `sales_items` filtered by `sales.company_id`. Purchase lines are `purchase_items` filtered by `purchases.company_id`. Variations are loaded only for product ids from that company. Not deployed and not merged.
+Branch `release/reporting-only` at `cf7e1cb46b427a7605633bfb4914bab6c1295a03`, cut from main `078e4965`. It contains the stock report, the net-sold ledger total, bill reference, packing, and attachment preview. It does not contain posting, migrations, repair scripts, backup scripts, or the Safety Center. Production has no `get_stock_report_lifecycle`, so the page reads paginated `stock_movements`. Sale lines are `sales_items` filtered by `sales.company_id`. Purchase lines are `purchase_items` filtered by `purchases.company_id`. Variations are loaded only for product ids from that company. Not merged.
+
+**Deploy: BLOCKED.** The owner authorized a frontend-only ship of `cf7e1cb4`. GitHub Actions dispatch of **Deploy frontend** on `release/reporting-only` with deploy on returned HTTP 403 `Resource not accessible by integration`. No run was created. The live site was not changed, so rollback was not run. The frontend still in production is `fdd3c17dae920b9947778f2e68ec508b78594905`.
+
+Checkpoint, done by the owner: prod dump sha256 `d6e7ddb8cec7a5fd653b25181c9f8100d39b526ed7ab7fac530c1e3477e6235e`, 00:56 PKT, `/home/ndm313/m70q/checkpoints/20261213-reporting-release/` on dinserver.
+
+Staging PASS on `cf7e1cb4` with a real JWT against the restored production schema: all 12 queries returned 200/206 or the expected PGRST202 404. `sales_items` 170, `purchase_items` 51, `stock_movements` 198, `products` 31, variations 16. Sums: 0014 = 30,988.67, 0003-3 = 733.50. Pagination ok.
+
+Live checks before the failed dispatch, unchanged after it: `https://erp.ndmcore.com/` HTTP 200, assets `index-CAfX6XIH.js` and `index-BTFCvee-.css` (sha256 `6a8abc3174b71e4016d6e0bdf411c823c1fbf63e788ff0dbf2f964abb33458e3`). `https://erp.ndmcore.com/m/` HTTP 200, assets `index-B2DYgqA7.js` and `index-CJfDM76C.css` (sha256 `72bb85331511cf9eac5e45bcafdf6194fd5776f2bc7f3b1e41dfa9275e22cc67`). `https://api.ndmcore.com/` HTTP 401, body `User authentication failed. Missing username and password.` Deploy run link: none.
+
+Rollback, app only, if a later ship is bad. Do not run `ship-frontend.sh` for this, because it retags the running container as `erp-frontend:prev` first. Do not touch the database.
+
+```
+docker tag erp-frontend:prev erp-frontend:ci
+docker compose -f /root/NEWPOSV3/deploy/docker-compose.prod.yml --env-file /root/NEWPOSV3/.env.production up -d --no-build --force-recreate --no-deps erp
+```
+
+Remaining, still not approved: the three-sale repair, the posting-fix migration, cache reconciliation, the `sale_returns` RLS bug (`users.id` compared with `auth.uid()`), company scoping on `sales_items` / `purchase_items` / `sale_return_items` / `product_variations`, backup hardening, firewall and SSH, secret rotation, and tearing down the `erpstg` stack.
 
 Known issue, not changed: `sale_returns` row security compares `users.id` with `auth.uid()`, so many logins see no return documents. Return quantities on the report still come from `stock_movements`. DIN CHINA on the restored staging snapshot: Velvet 0014 ledger 30,988.67 (28 movements), TR 0003-3 ledger 733.50 (32 movements), 31 products, 198 stock movements, 130 sales, 5 purchases, 5 sale returns.
 
-Deploy, when approved, is the existing GitHub Actions workflow on this branch: build the image in Actions, load `erp-frontend:ci`, and recreate only the `erp-frontend` container. Leave the deploy checkbox off until that approval. Do not run `deploy.sh`. Rollback image on the VPS is `erp-frontend:prev`.
+The approved ship is the GitHub Actions workflow **Deploy frontend** on `release/reporting-only` with deploy on. It builds the image in Actions, loads `erp-frontend:ci`, tags the running container `erp-frontend:prev`, and recreates only `erp-frontend`. It does not run `deploy.sh` and it does not touch Supabase. That dispatch could not be started from this agent.
 
 Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend SHA on record is `fdd3c17dae920b9947778f2e68ec508b78594905`.
 
