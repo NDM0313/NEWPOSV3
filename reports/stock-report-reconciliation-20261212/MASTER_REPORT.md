@@ -51,7 +51,7 @@ The stock report drill-down uses the shared bill-reference helper, shows packing
 | Main inspected and re-verified on 2026-12-12 | `078e496508c76cd64071a50321a018b52c4593ce` |
 | Previous deployed frontend SHA (2026-12-12 15:47 PKT) | `fdd3c17dae920b9947778f2e68ec508b78594905` |
 | App code inside that deploy | same as main `078e4965` plus deploy-script-only commits on `cursor/gha-frontend-deploy-d130` |
-| This candidate | `cursor/stock-report-repair-4711` after the phase 2b capture |
+| This candidate | `7554ac01` on `cursor/stock-report-repair-4711` |
 
 The live database was not reachable from this environment and no production credentials were used. Live column names below are inferred from `migrations/` and the app. The read-only script prints `information_schema.columns` first so a missing column is visible without a write.
 
