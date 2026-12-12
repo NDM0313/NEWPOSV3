@@ -108,7 +108,7 @@ import {
     AlertDialogCancel,
 } from "@/app/components/ui/alert-dialog";
 import { UnifiedPaymentDialog } from '@/app/components/shared/UnifiedPaymentDialog';
-import { prepareAttachmentFilesForUpload } from '@/app/utils/imageCompression';
+import { prepareAttachmentFilesForUpload, RAW_IMAGE_PROCESS_CAP_BYTES } from '@/app/utils/imageCompression';
 import { handleAttachmentPaste } from '@/app/utils/pasteAttachmentFiles';
 import { uploadPurchaseAttachments, MAX_FILE_SIZE_BYTES as ATTACHMENT_MAX_BYTES } from '@/app/utils/uploadTransactionAttachments';
 
@@ -2589,7 +2589,7 @@ export const PurchaseForm = ({ purchase: initialPurchase, onClose }: PurchaseFor
                                                         setIsProcessingPurchaseAttachments(false);
                                                     }
                                                 })();
-                                            }, { maxBytes: ATTACHMENT_MAX_BYTES });
+                                            }, { maxBytes: ATTACHMENT_MAX_BYTES, imageRawCapBytes: RAW_IMAGE_PROCESS_CAP_BYTES });
                                         }}
                                         onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-blue-500/50', 'bg-accent/30'); }}
                                         onDragLeave={(e) => { e.currentTarget.classList.remove('border-blue-500/50', 'bg-accent/30'); }}

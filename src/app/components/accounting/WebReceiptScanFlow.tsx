@@ -8,7 +8,7 @@ import type { ReceiptOcrDraft } from '../../lib/ocr/receiptOcrTypes';
 import { isImageFile } from '../../lib/ocr/receiptOcrTypes';
 import type { ReceiptOcrRouteKind } from '../../lib/ocr/receiptOcrRouteSeed';
 import { ReceiptOcrReviewSheet } from '../shared/ReceiptOcrReviewSheet';
-import { prepareAttachmentFilesForUpload } from '../../utils/imageCompression';
+import { prepareAttachmentFilesForUpload, RAW_IMAGE_PROCESS_CAP_BYTES } from '../../utils/imageCompression';
 import { MAX_FILE_SIZE_BYTES } from '../../utils/uploadTransactionAttachments';
 import { pasteAttachmentFilesFromEvent } from '../../utils/pasteAttachmentFiles';
 
@@ -44,17 +44,48 @@ interface WebReceiptScanFlowProps {
   onComplete: (result: WebReceiptScanResult) => void;
 }
 
+const COMPACT_CLIPBOARD_TYPES = ['image/jpeg', 'image/jpg', 'image/webp'];
+
+function clipboardTypeRank(type: string): number {
+  const t = type.toLowerCase();
+  if (t === 'image/jpeg' || t === 'image/jpg') return 0;
+  if (t === 'image/webp') return 1;
+  if (t === 'image/heic' || t === 'image/heif') return 2;
+  if (t === 'image/gif') return 3;
+  if (t === 'image/png') return 4;
+  return 5;
+}
+
+/**
+ * Prefer JPEG/WebP over the full-resolution PNG iOS Safari puts on the clipboard.
+ * If only heavy types exist, take the smallest one.
+ */
 async function readImagesFromClipboardApi(): Promise<File[]> {
   if (!navigator.clipboard?.read) return [];
   try {
     const items = await navigator.clipboard.read();
     const out: File[] = [];
     for (const item of items) {
-      const type = item.types.find((t) => t.startsWith('image/'));
-      if (!type) continue;
-      const blob = await item.getType(type);
-      const ext = type.split('/')[1] || 'png';
-      out.push(new File([blob], `clipboard-paste.${ext}`, { type, lastModified: Date.now() }));
+      const imageTypes = item.types.filter((t) => t.toLowerCase().startsWith('image/'));
+      if (!imageTypes.length) continue;
+      const compact = imageTypes.filter((t) => COMPACT_CLIPBOARD_TYPES.includes(t.toLowerCase()));
+      const ordered = (compact.length ? compact : imageTypes).slice().sort((a, b) => clipboardTypeRank(a) - clipboardTypeRank(b));
+      let best: { blob: Blob; type: string } | null = null;
+      for (const type of ordered) {
+        try {
+          const blob = await item.getType(type);
+          if (!blob || blob.size <= 0) continue;
+          const next = { blob, type: blob.type || type };
+          const chosen = best && best.blob.size <= next.blob.size ? best : next;
+          best = chosen;
+          if (!compact.length && chosen.blob.size <= 8 * 1024 * 1024) break;
+        } catch {
+          /* try next representation */
+        }
+      }
+      if (!best) continue;
+      const ext = (best.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      out.push(new File([best.blob], `clipboard-paste.${ext}`, { type: best.type, lastModified: Date.now() }));
     }
     return out;
   } catch {
@@ -139,6 +170,7 @@ export function WebReceiptScanFlow({ onBack, onComplete }: WebReceiptScanFlowPro
 
       const pasted = pasteAttachmentFilesFromEvent(e, {
         maxBytes: MAX_FILE_SIZE_BYTES,
+        imageRawCapBytes: RAW_IMAGE_PROCESS_CAP_BYTES,
         accept: /^image\//i,
       });
       if (pasted.length) {

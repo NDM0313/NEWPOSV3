@@ -19,7 +19,7 @@ import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { getAttachmentOpenUrl, getSupabaseStorageDashboardUrl } from '@/app/utils/paymentAttachmentUrl';
 import { showStorageRlsToast, MAX_FILE_SIZE_BYTES, showFileTooLargeToast } from '@/app/utils/uploadTransactionAttachments';
-import { prepareAttachmentFilesForUpload } from '@/app/utils/imageCompression';
+import { prepareAttachmentFilesForUpload, RAW_IMAGE_PROCESS_CAP_BYTES } from '@/app/utils/imageCompression';
 import { handleAttachmentPaste } from '@/app/utils/pasteAttachmentFiles';
 import { dispatchContactBalancesRefresh } from '@/app/lib/contactBalancesRefresh';
 import { notifyAccountingEntriesChanged } from '@/app/lib/accountingInvalidate';
@@ -2077,6 +2077,7 @@ export const UnifiedPaymentDialog: React.FC<PaymentDialogProps> = ({
                     onPaste={(e) => {
                       handleAttachmentPaste(e, (files) => void mergeIncomingAttachmentFiles(files), {
                         maxBytes: MAX_FILE_SIZE_BYTES,
+                        imageRawCapBytes: RAW_IMAGE_PROCESS_CAP_BYTES,
                       });
                     }}
                     onDragOver={(e) => {

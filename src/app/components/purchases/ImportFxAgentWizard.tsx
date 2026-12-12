@@ -52,7 +52,7 @@ import {
   isRoznamchaLiquidityAccount,
 } from '@/app/lib/liquidityPaymentAccount';
 import { formatLocalDateTimeYYYYMMDDHHmm } from '@/app/utils/localDate';
-import { prepareAttachmentFilesForUpload } from '@/app/utils/imageCompression';
+import { prepareAttachmentFilesForUpload, RAW_IMAGE_PROCESS_CAP_BYTES } from '@/app/utils/imageCompression';
 import { handleAttachmentPaste } from '@/app/utils/pasteAttachmentFiles';
 import {
   MAX_FILE_SIZE_BYTES as ATTACHMENT_MAX_BYTES,
@@ -189,7 +189,12 @@ export function ImportFxAgentWizard(props: {
     if (!incoming.length) return;
     setProcessingAttachments(true);
     try {
-      const files = await prepareAttachmentFilesForUpload(incoming, ATTACHMENT_MAX_BYTES);
+      const { files, compressionMessages, skippedMessages } = await prepareAttachmentFilesForUpload(
+        incoming,
+        ATTACHMENT_MAX_BYTES,
+      );
+      skippedMessages.forEach((msg) => toast.error(msg));
+      compressionMessages.forEach((msg) => toast.success(msg));
       if (files.length) setAttachmentFiles((prev) => [...prev, ...files]);
     } catch (e: any) {
       toast.error(e?.message || 'Attachment failed');
@@ -533,6 +538,7 @@ export function ImportFxAgentWizard(props: {
           onPaste={(e) => {
             handleAttachmentPaste(e, (files) => void mergeAttachmentFiles(files), {
               maxBytes: ATTACHMENT_MAX_BYTES,
+              imageRawCapBytes: RAW_IMAGE_PROCESS_CAP_BYTES,
             });
           }}
           onDragOver={(e) => {

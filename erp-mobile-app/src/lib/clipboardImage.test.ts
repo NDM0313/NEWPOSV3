@@ -127,6 +127,47 @@ describe('clipboardImage (mobile)', () => {
     assert.equal(await hasClipboardPasteableImage(), false);
   });
 
+  it('readClipboardImageFile prefers jpeg and does not read a sibling png', async () => {
+    const png = new Blob([new Uint8Array(1500)], { type: 'image/png' });
+    const jpeg = new Blob([new Uint8Array(1500)], { type: 'image/jpeg' });
+    const item = new globalThis.ClipboardItem!({ 'image/png': png, 'image/jpeg': jpeg });
+    const reads: string[] = [];
+    const original = item.getType.bind(item);
+    item.getType = async (type: string) => {
+      reads.push(type);
+      return original(type);
+    };
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      configurable: true,
+      value: { read: async () => [item] },
+    });
+
+    const file = await readClipboardImageFile();
+    assert.equal(file.type, 'image/jpeg');
+    assert.match(file.name, /^pasted-\d+\.jpg$/);
+    assert.deepEqual(reads, ['image/jpeg']);
+  });
+
+  it('readClipboardImageFile uses a small HEIC and does not materialize a sibling png', async () => {
+    const heic = new Blob([new Uint8Array(1500)], { type: 'image/heic' });
+    const png = new Blob([new Uint8Array(1500)], { type: 'image/png' });
+    const item = new globalThis.ClipboardItem!({ 'image/png': png, 'image/heic': heic });
+    const reads: string[] = [];
+    const original = item.getType.bind(item);
+    item.getType = async (type: string) => {
+      reads.push(type);
+      return original(type);
+    };
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      configurable: true,
+      value: { read: async () => [item] },
+    });
+
+    const file = await readClipboardImageFile();
+    assert.equal(file.type, 'image/heic');
+    assert.deepEqual(reads, ['image/heic']);
+  });
+
   it('filesFromPasteEvent returns image files from clipboardData', () => {
     const blob = makePngBlob();
     const file = new File([blob], 'shot.png', { type: 'image/png' });
@@ -140,6 +181,39 @@ describe('clipboardImage (mobile)', () => {
     const files = filesFromPasteEvent(event);
     assert.equal(files.length, 1);
     assert.equal(files[0]?.name, 'shot.png');
+  });
+
+  it('filesFromPasteEvent keeps the smaller file when iOS offers a huge png and a jpeg', () => {
+    const png = new File([new Uint8Array(9 * 1024 * 1024)], 'shot.png', { type: 'image/png' });
+    const jpeg = new File([new Uint8Array(2000)], 'shot.jpg', { type: 'image/jpeg' });
+    const event = {
+      clipboardData: {
+        items: [
+          { kind: 'file', type: 'image/png', getAsFile: () => png },
+          { kind: 'file', type: 'image/jpeg', getAsFile: () => jpeg },
+        ],
+      },
+    } as unknown as ClipboardEvent;
+
+    const files = filesFromPasteEvent(event);
+    assert.equal(files.length, 1);
+    assert.equal(files[0]?.type, 'image/jpeg');
+  });
+
+  it('filesFromPasteEvent keeps every photo when several files share a type', () => {
+    const a = new File([new Uint8Array(3000)], 'a.jpg', { type: 'image/jpeg' });
+    const b = new File([new Uint8Array(9000)], 'b.jpg', { type: 'image/jpeg' });
+    const event = {
+      clipboardData: {
+        items: [
+          { kind: 'file', type: 'image/jpeg', getAsFile: () => a },
+          { kind: 'file', type: 'image/jpeg', getAsFile: () => b },
+        ],
+      },
+    } as unknown as ClipboardEvent;
+
+    const files = filesFromPasteEvent(event);
+    assert.equal(files.length, 2);
   });
 
   it('readClipboardImageFile fetches image when clipboard has image URL text', async () => {
