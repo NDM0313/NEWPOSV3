@@ -1,8 +1,8 @@
 # Stock report repair — 2026-12-12
 
-**Verdict: STOCK_REPORT_BLOCKED**
+**Verdict: STOCK_REPORT_READY_FOR_PRODUCTION**
 
-Production sections 1–9 were read at 2026-12-12 16:49 UTC (21:49 PKT). Sections 10–12 did not run because `purchases.status` is an enum and `COALESCE(pu.status, '')` is invalid. The script now casts `status::text` and ends with `ROLLBACK`. Re-run that script before any production use. This change is not merged and not deployed. No production stock, sales, purchases, balances, or journals were modified.
+The second read-only run (commit `b2d636f8`, 2026-12-12 17:28 UTC / 22:28 PKT) completed every section and ended with `ROLLBACK`. The candidate closing stock matches the full signed ledger for all 12 DIN CHINA SKUs. The six overstated deployed rows are a report bug, and that bug is fixed in this branch. What remains is data, and the screen flags it. This verdict does not merge or deploy the branch, and it does not approve the cache repair.
 
 ## Versions
 
@@ -76,13 +76,65 @@ Three products do not match the ledger:
 | 0014 | `71c8a39d-b31f-458b-801f-34c964fb9cb1` | 30,709.67 | 30,988.67 | -279.00 |
 | 0017-1 | `b881fbdd-b5c4-4fab-8e4b-5330263b2e42` | 341.25 | 901.25 | -560.00 |
 
-The report shows the movement total and flags `cached_balance_mismatch`. It does not silently switch to the cache. The gap is not explained by the parent/variation split. Sections 10–12 are still required before calling any cache row wrong enough to rewrite: a duplicate movement or a document that never posted would change the ledger side.
+The report shows the movement total and flags `cached_balance_mismatch`. It does not switch to the cache. Section 12 returned no duplicate movements, so the cache is the side that drifted. The repair still must not write the company total onto every branch row. The package aborts unless each of these products has exactly one `inventory_balance` row.
 
 No repair of sale `variation_id` is included. Rewriting posted movement ids would change other stock screens. The report attributes those sales without editing them.
 
-`reports/stock-report-reconciliation-20261212/OPTIONAL_inventory_balance_repair_NOT_TO_RUN.sql` is a guarded cache-only package for those three product ids. It requires an explicit session setting, checks the ledger totals still match this snapshot, copies the old `inventory_balance` rows, and ends with `ROLLBACK`. It was not executed.
+`reports/stock-report-reconciliation-20261212/OPTIONAL_inventory_balance_repair_NOT_TO_RUN.sql` is the cache-only package. It requires an explicit session setting, checks the ledger totals still match this snapshot, copies the old rows, refuses a product with more than one balance row, and ends with `ROLLBACK`. It was not executed. It does not insert the missing sale movements below, because this read did not return the sale line ids.
 
-## What the candidate calculates
+## Purchase reconciliation
+
+Received purchase documents match purchase movements on every SKU. `cancelled` is excluded from stock, which is correct: SKU 0008 has a cancelled purchase line of 1.00 and no movement for it, and the received 2,244.60 matches the movement.
+
+Purchase lines are stored with `variation_id` NULL for every SKU except 0003-3. The purchase movements for those SKUs are on the variation. PRD-0001 is the other exception: both the document and the movement are on the parent. After the single-variation fold, document quantity and movement quantity sit on the same report row, so this grain difference does not create a purchase mismatch and does not change stock.
+
+| SKU | Received document qty | Document variation | Purchase movements | Match |
+|---|---:|---|---:|---|
+| 0003-3 | 4,212.30 | on the variation | 4,212.30 on the variation | Yes |
+| 0004 | 26,786.70 | none | 26,786.70 on the variation | Yes, grain differs |
+| 0005 | 15,931.20 | none | 15,931.20 on the variation | Yes, grain differs |
+| 0007 | 1,069.80 | none | 1,069.80 on the variation | Yes, grain differs |
+| 0008 | 2,244.60 received; 1.00 cancelled | none | 2,244.60 on the variation | Yes. Cancelled line did not post |
+| 0009 | 5,852.70 | none | 5,852.70 on the variation | Yes, grain differs |
+| 0010 | 2,017.70 | none | 2,017.70 on the variation | Yes, grain differs |
+| 0011 | 2,667.00 | none | 2,667.00 on the variation | Yes, grain differs |
+| 0012 | 14,410.20 | none | 14,410.20 on the variation | Yes, grain differs |
+| 0014 | 64,480.05 (2 lines) | none | 64,480.05 on the variation | Yes, grain differs |
+| 0017-1 | 43,500.00 | none | 43,500.00 on the variation | Yes, grain differs |
+| PRD-0001 | 4,777.80 | none | 4,777.80 on the parent | Yes |
+
+## Sale reconciliation
+
+Final sale documents are the comparison set. Cancelled documents are out of that set. There are no duplicate movements. Company-wide there is one `SALE_CANCELLED` movement of +1, so the large gaps are not that cancellation type.
+
+"Negative sale movements" is the outward quantity (`sold_qty` on the parent plus the variation). "Positive sale-typed" is sale rows with a positive quantity. The candidate treats those as reversals, not as extra goods sold. Net sale effect is negative minus positive.
+
+| SKU | Final document qty | Negative sale movements | Positive sale-typed | Net sale effect | Document minus net | Cause |
+|---|---:|---:|---:|---:|---:|---|
+| 0003-3 | 2,467.25 | 2,131.25 | 0.00 | 2,131.25 | +336.00 | Missing movements |
+| 0004 | 24,031.60 | 24,031.60 | 0.00 | 24,031.60 | 0.00 | Match. Documents have no variation; movements are split 16,835.60 on the variation and 7,196.00 on the parent |
+| 0005 | 18,429.50 | 22,254.20 | 3,824.70 | 18,429.50 | 0.00 | Positive rows offset the parent sales |
+| 0007 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | No sales |
+| 0008 | 2,209.20 | 2,209.20 | 0.00 | 2,209.20 | 0.00 | Match. Document has no variation; movement is on the variation |
+| 0009 | 6,004.40 | 7,058.40 | 1,054.00 | 6,004.40 | 0.00 | Positive row offsets the parent sale |
+| 0010 | 685.70 | 685.70 | 0.00 | 685.70 | 0.00 | Match. Document has no variation; movement is on the variation |
+| 0011 | 1,898.20 | 1,898.20 | 0.00 | 1,898.20 | 0.00 | Match. Same grain difference as 0010 |
+| 0012 | 5,569.90 | 5,569.90 | 0.00 | 5,569.90 | 0.00 | Match. Same grain difference as 0010 |
+| 0014 | 37,475.48 final; 2,258.50 cancelled | 33,919.38 | 428.00 | 33,491.38 | +3,984.10 | Missing final movements. Cancelled line is not the gap |
+| 0017-1 | 42,598.75 | 42,598.75 | 0.00 | 42,598.75 | 0.00 | Match. 9,013.00 of the movements also have no variation |
+| PRD-0001 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | No sales |
+
+**0003-3, missing 336.00.** Final documents are 1,915.95 on variation `df6daa8a-4790-49c4-8820-de568ff9bfd7` (7 lines) plus 551.30 with no variation (1 line). Movements are 1,579.95 on that variation plus the parent sale `147d4467-9c6c-4fa5-bd8d-bb8f47ab0bde` for -551.30. The parent line matches. The variation is short 336.00. There is no cancelled sale document and no positive sale movement. This is not a status filter and not a cancellation. Final sale lines of 336.00 did not post stock. The screen flags `sale_document_mismatch` and does not treat the missing quantity as a profit figure. Sale line ids were not in this extract, so no movement insert is in the repair package.
+
+**0005, the 22,254.20 figure is outward sales only.** Negative movements are 18,429.50 on the variation plus 3,824.70 on the parent (movements `8cb73d54-7eac-44b2-8827-ba7bb2285ac4` -1,055.50, `c8fc38f1-d2f9-48ff-aa4a-ec98e6f11c58` -2,009.80, `3d110458-1a96-417e-8ef3-ee068d2cb8c5` -759.40). The variation also has +3,824.70 of sale-typed quantity. Those positive rows are not `SALE_CANCELLED`. Net stock effect is 18,429.50, which is exactly the 12 final document lines. Documents were not under-counted, and no sale movement is missing.
+
+**0009, same offset.** Negative movements are 6,004.40 on the variation plus parent sale `0a528b41-96d1-4c32-85f8-ebd63da91b44` for -1,054.00. The variation has +1,054.00 sale-typed quantity. Net is 6,004.40, equal to the 3 final document lines.
+
+**0014, missing final movements.** 26 final document lines, all with no variation, total 37,475.48. Negative movements are 23,194.68 on the parent (18 sales, listed in section 9c) plus 10,724.70 on the variation, total 33,919.38. Final documents are higher by 3,556.10. The variation also has +428.00 sale-typed quantity, so the net stock effect is 33,491.38 and the gap versus documents is 3,984.10. The cancelled document of 2,258.50 is outside the final set. Movements are lower than final documents, so that cancelled quantity was not left behind as an unreversed sale. Company `SALE_CANCELLED` is one row of +1, not 2,258.50. Two parent movements share sale `564b74c1-1632-4799-ae4a-f9574f30afc3` (-3,968.20 and -2,090.20) with different quantities, so they are two lines, not the duplicate section. Section 12 is empty. The screen flags the document gap. No sale line id is available to insert the missing 3,556.10.
+
+## What the screen does with this data
+
+Candidate closing stock is the full signed ledger, which is the "Ledger closing" column above. For these single-variation products the parent sales are included once and marked `sales_without_variation`. `sale_document_mismatch` appears for 0003-3 and 0014 only. `cached_balance_mismatch` appears for 0003-3, 0014, and 0017-1. Gross profit stays blank where the sale documents and the net sale movements disagree. None of those flags changes the closing quantity.
 
 ## What the candidate calculates
 
@@ -104,7 +156,7 @@ The migration was applied only to a local database named `stock_report_staging`.
 
 ## Staging results
 
-TypeScript contract (`npx tsx --test src/app/lib/stockReportLifecycle.test.ts src/app/lib/stockLedgerSummary.test.ts`): **20 passed, 0 failed.** Cases A–L are in that file, including 1001 sale rows, two variations plus an unassigned parent movement, branch transfers, opening cutover, cross-company SKU, stock-count adjustments, draft/void/cancel documents, and an API error that does not become a zero balance.
+TypeScript contract (`npx tsx --test src/app/lib/stockReportLifecycle.test.ts src/app/lib/stockLedgerSummary.test.ts`): **21 passed, 0 failed.** Cases A–L are in that file, plus the single-variation parent-sale case, including 1001 sale rows, two variations plus an unassigned parent movement, branch transfers, opening cutover, cross-company SKU, stock-count adjustments, draft/void/cancel documents, and an API error that does not become a zero balance.
 
 Local Postgres 16 function checks (`staging_fixture.sql` on `stock_report_staging` only): cases A (including the February date window), B, C, D (1001 sales), E, F, G, H, and I matched the contract. The fixture refuses any other database name.
 
@@ -123,10 +175,9 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 
 ## Remaining blockers
 
-1. Sections 10–12 have not run. Purchase and sale document quantities, and the duplicate-movement list, are still unknown. That is why the verdict stays **STOCK_REPORT_BLOCKED**. The fixed script is ready to run: `reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql` (`BEGIN READ ONLY`, `status::text`, ends with `ROLLBACK`).
-2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` on production until that review. The UI still works without it by paging the ledger, but the server aggregate is the intended path. The page, not the raw RPC rows, folds a single variation's unassigned sales.
-3. The optional cache package was not executed. Do not run it, and do not rewrite sale `variation_id`, until sections 10–12 are reviewed.
-4. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
+1. Do not run the cache repair, and do not insert sale movements, without a separate approval. Missing sale lines for 0003-3 (336.00) and 0014 (3,556.10 outward) still have no sale-item ids.
+2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` until the owner chooses to deploy. The page folds single-variation parent sales even when that function is not installed yet.
+3. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
 
 ## Rollback
 

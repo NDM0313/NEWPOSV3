@@ -1,5 +1,10 @@
 -- OPTIONAL cache alignment for three DIN CHINA products. DO NOT RUN.
--- The stock report does not need this. It reads stock_movements, not inventory_balance.
+-- Missing sale movements are NOT inserted here. The 2026-12-12 17:28 UTC read
+-- did not return sale line ids for the two real document gaps:
+--   0003-3 variation df6daa8a-4790-49c4-8820-de568ff9bfd7  final docs 1915.95 vs movements 1579.95 (missing 336.00)
+--   0014 product 71c8a39d-b31f-458b-801f-34c964fb9cb1      final docs 37475.48 vs negative sale movements 33919.38 (missing 3556.10)
+-- Inserting stock without those line ids would invent history. The report flags the mismatch instead.
+-- The stock report does not need this cache update. It reads stock_movements, not inventory_balance.
 -- This file only exists so a later, separate approval can align the cache.
 -- It does not change sales, purchases, stock_movements, or journals.
 -- It aborts unless the session explicitly opts in, and it ends with ROLLBACK
@@ -71,6 +76,23 @@ BEGIN
 
   IF v_drift <> 0 THEN
     RAISE EXCEPTION 'REFUSED: signed movement totals no longer match the 2026-12-12 snapshot';
+  END IF;
+
+  IF (
+    SELECT COUNT(*) FROM (
+      SELECT ib.product_id
+      FROM public.inventory_balance ib
+      WHERE ib.company_id = '30bd8592-3384-4f34-899a-f3907e336485'
+        AND ib.product_id IN (
+          '45e72f65-67aa-48b9-8e3b-2533f543e86b',
+          '71c8a39d-b31f-458b-801f-34c964fb9cb1',
+          'b881fbdd-b5c4-4fab-8e4b-5330263b2e42'
+        )
+      GROUP BY ib.product_id
+      HAVING COUNT(*) <> 1
+    ) bad
+  ) <> 0 THEN
+    RAISE EXCEPTION 'REFUSED: a product has zero or several inventory_balance rows; do not write the company total onto every branch row';
   END IF;
 END $$;
 
