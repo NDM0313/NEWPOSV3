@@ -542,15 +542,20 @@ describe('stock report lifecycle', () => {
     assert.equal(result.lines[0].closingStock, 1.25);
   });
 
-  it('the production reconciliation script is read-only', () => {
-    const sql = readFileSync('reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql', 'utf8');
-    const stripped = sql
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/--.*$/gm, '')
-      .toUpperCase();
-    assert.match(stripped, /BEGIN\s+READ\s+ONLY/);
-    for (const word of ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'TRUNCATE', 'CREATE', 'GRANT', 'REVOKE', 'COPY']) {
-      assert.equal(new RegExp(`\\b${word}\\b`).test(stripped), false, `unexpected ${word}`);
+  it('the production reconciliation scripts are read-only', () => {
+    for (const file of [
+      'reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql',
+      'reports/stock-report-reconciliation-20261212/prod_readonly_phase2.sql',
+    ]) {
+      const stripped = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/--.*$/gm, '')
+        .toUpperCase();
+      assert.match(stripped, /BEGIN\s+READ\s+ONLY/);
+      assert.match(stripped, /\bROLLBACK\b/);
+      for (const word of ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'TRUNCATE', 'CREATE', 'GRANT', 'REVOKE', 'COPY']) {
+        assert.equal(new RegExp(`\\b${word}\\b`).test(stripped), false, `${file} unexpected ${word}`);
+      }
     }
   });
 });

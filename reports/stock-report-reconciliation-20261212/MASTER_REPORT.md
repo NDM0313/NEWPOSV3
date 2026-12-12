@@ -1,6 +1,18 @@
 # Stock report repair — 2026-12-12
 
-**Verdict: BLOCKED** (`INVENTORY_CORE_RECONCILIATION_STAGING_PASS` was not reached)
+**Verdict: INVENTORY_CORE_RECONCILIATION_BLOCKED**
+
+Phase 2 production trace is waiting on `reports/stock-report-reconciliation-20261212/prod_readonly_phase2.sql`. That script is read-only, covers every DIN CHINA product, and looks up SL-0028, SL-0031, and SL-0037 by invoice number and bill ref. It has not been run. No production write is included.
+
+Approval gates, each still closed:
+
+1. Frontend and reporting deployment — not approved.
+2. RPC and schema migration — written, not applied to production.
+3. Future posting changes — not started.
+4. Historical stock repair — not approved. Missing sale lines still have no item ids.
+5. Cache reconciliation — draft only, not run.
+
+The earlier stock-report quantity work is not system-wide approval.
 
 The stock-report quantity fix stays in this branch and is not merged or deployed. The 2026-12-12 owner review holds the release. Cross-surface inventory, real JWT authorization, business-date versus posted-date, packing, and the SKU 0014 invoices SL-0028 (1,725.60) and SL-0031 (2,258.50) are not closed. 1,725.60 + 2,258.50 = 3,984.10, which is the net document-versus-movement gap on 0014, and 2,258.50 is the cancelled sale document quantity already in the extract. Those invoices were not confirmed by UUID, status, or posting history here, so no movement was inserted.
 
