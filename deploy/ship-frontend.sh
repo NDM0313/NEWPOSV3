@@ -18,35 +18,7 @@ fi
 
 echo "[ship-frontend] Recreating erp only (image=$IMAGE). Supabase keys and containers are left alone."
 
-# The existing erp-frontend may belong to another compose project, so compose would
-# try to create a second container with the same name. Set it aside first so it can
-# be restored if the new one fails its health check.
-OLD_SAVED=0
-if docker container inspect erp-frontend-old >/dev/null 2>&1; then
-  echo "[ship-frontend] ERROR: a container named erp-frontend-old already exists (leftover from an earlier run). Inspect it manually before redeploying." >&2
-  exit 1
-fi
-if docker container inspect erp-frontend >/dev/null 2>&1; then
-  echo "[ship-frontend] Setting aside existing erp-frontend as erp-frontend-old"
-  docker rename erp-frontend erp-frontend-old
-  OLD_SAVED=1
-  docker stop erp-frontend-old >/dev/null
-fi
-
-rollback() {
-  echo "[ship-frontend] ERROR: $1 Rolling back to the previous erp-frontend." >&2
-  docker rm -f erp-frontend >/dev/null 2>&1 || true
-  if [ "$OLD_SAVED" = "1" ]; then
-    docker rename erp-frontend-old erp-frontend || true
-    docker start erp-frontend || true
-    docker ps -a --filter name=erp-frontend --format '{{.Names}} {{.Status}} {{.Ports}}' || true
-  fi
-  exit 1
-}
-
-if ! docker compose -f deploy/docker-compose.prod.yml --env-file .env.production up -d --no-build --force-recreate --no-deps erp; then
-  rollback "docker compose up failed."
-fi
+COMPOSE=(docker compose -f deploy/docker-compose.prod.yml --env-file .env.production)
 
 health_ok() {
   if command -v curl >/dev/null 2>&1; then
@@ -58,24 +30,78 @@ health_ok() {
   fi
 }
 
-HEALTHY=0
-for _ in $(seq 1 15); do
-  if health_ok >/dev/null 2>&1; then
-    HEALTHY=1
-    break
-  fi
-  sleep 2
-done
+wait_healthy() {
+  local _i
+  for _i in $(seq 1 20); do
+    if health_ok >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
 
-if [ "$HEALTHY" != "1" ]; then
-  rollback "new erp-frontend did not answer http://127.0.0.1:3001/m/index.html within ~30s."
+# The existing erp-frontend may belong to another compose project, so compose would
+# try to create a second container with the same name, and docker rename fails on
+# this host's swarm-mode network. Save the old image, stop and remove the old
+# container, then start the new one; roll back to the saved image on failure.
+OLD_SAVED=0
+OLD_IMAGE_ID=""
+if docker container inspect erp-frontend >/dev/null 2>&1; then
+  SWARM_SVC="$(docker inspect -f '{{index .Config.Labels "com.docker.swarm.service.name"}}' erp-frontend 2>/dev/null || true)"
+  if [ -n "$SWARM_SVC" ] && [ "$SWARM_SVC" != "<no value>" ]; then
+    echo "[ship-frontend] ERROR: erp-frontend is a swarm task of service '$SWARM_SVC'. Not touching it." >&2
+    exit 1
+  fi
+  TS="$(date -u +%Y%m%dT%H%M%SZ)"
+  INSPECT_FILE="/root/erp-frontend-old-inspect-${TS}.json"
+  if docker inspect erp-frontend > "$INSPECT_FILE" 2>/dev/null; then
+    echo "[ship-frontend] Saved old container config to $INSPECT_FILE"
+  else
+    echo "[ship-frontend] WARNING: could not save old container inspect to $INSPECT_FILE" >&2
+  fi
+  OLD_IMAGE_ID="$(docker inspect -f '{{.Image}}' erp-frontend)"
+  if docker tag "$OLD_IMAGE_ID" erp-frontend:prev; then
+    OLD_SAVED=1
+    echo "[ship-frontend] Tagged previous image $OLD_IMAGE_ID as erp-frontend:prev"
+  else
+    echo "[ship-frontend] ERROR: could not tag previous image $OLD_IMAGE_ID as erp-frontend:prev. Not touching erp-frontend." >&2
+    exit 1
+  fi
+  echo "[ship-frontend] Stopping and removing existing erp-frontend"
+  docker stop erp-frontend >/dev/null
+  docker rm erp-frontend >/dev/null
+fi
+
+rollback() {
+  echo "[ship-frontend] ERROR: $1" >&2
+  docker rm -f erp-frontend >/dev/null 2>&1 || true
+  if [ "$OLD_SAVED" != "1" ]; then
+    echo "[ship-frontend] No previous image was saved; nothing to roll back to." >&2
+    exit 1
+  fi
+  echo "[ship-frontend] Rolling back to erp-frontend:prev ($OLD_IMAGE_ID)" >&2
+  # deploy/docker-compose.prod.yml pins image: erp-frontend:ci, so point that tag
+  # at the previous image for the rollback.
+  docker tag erp-frontend:prev "$IMAGE" || true
+  "${COMPOSE[@]}" up -d --no-build --force-recreate --no-deps erp || true
+  if wait_healthy; then
+    echo "[ship-frontend] Rollback OK: previous erp-frontend is healthy on port 3001." >&2
+  else
+    echo "[ship-frontend] Rollback FAILED: erp-frontend is not answering http://127.0.0.1:3001/m/index.html." >&2
+  fi
+  docker ps -a --filter name=erp-frontend --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}' || true
+  exit 1
+}
+
+if ! "${COMPOSE[@]}" up -d --no-build --force-recreate --no-deps erp; then
+  rollback "docker compose up failed."
+fi
+
+if ! wait_healthy; then
+  rollback "new erp-frontend did not answer http://127.0.0.1:3001/m/index.html within ~40s."
 fi
 echo "[ship-frontend] Health check OK: http://127.0.0.1:3001/m/index.html"
-
-if [ "$OLD_SAVED" = "1" ]; then
-  docker rm erp-frontend-old >/dev/null
-  echo "[ship-frontend] Removed erp-frontend-old"
-fi
 
 docker image prune -f >/dev/null || true
 docker ps --filter name=erp-frontend --format 'erp-frontend {{.Status}} {{.Ports}}'
