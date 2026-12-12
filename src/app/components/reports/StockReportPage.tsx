@@ -10,6 +10,7 @@ import { useNavigation } from '../../context/NavigationContext';
 import { useFormatCurrency } from '../../hooks/useFormatCurrency';
 import { branchService } from '@/app/services/branchService';
 import { supabase } from '@/lib/supabase';
+import { STOCK_REPORT_CONTACT_SELECT } from '@/app/lib/stockReportReads';
 import { loadStockReport, type StockReportLoadResult } from '@/app/services/stockReportService';
 import { buildStockReportDrilldown, presentStockReportLoad, type StockReportLine } from '@/app/lib/stockReportLifecycle';
 import { FullStockLedgerView } from '../products/FullStockLedgerView';
@@ -50,7 +51,7 @@ export const StockReportPage = () => {
     void branchService.getBranchesCached(companyId).then((rows) => {
       setBranches(rows.filter((b) => b.is_active !== false).map((b) => ({ id: b.id, name: b.name })));
     }).catch(() => setBranches([]));
-    void supabase.from('contacts').select('id, name, contact_type').eq('company_id', companyId).eq('contact_type', 'supplier').then(({ data, error: contactError }) => {
+    void supabase.from('contacts').select(STOCK_REPORT_CONTACT_SELECT).eq('company_id', companyId).eq('type', 'supplier').then(({ data, error: contactError }) => {
       if (contactError || !data) {
         setSuppliers([]);
         return;

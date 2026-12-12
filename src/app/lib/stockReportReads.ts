@@ -7,6 +7,25 @@
 export const SALE_LINE_TABLE = 'sales_items';
 export const PURCHASE_LINE_TABLE = 'purchase_items';
 
+/** Columns confirmed on the restored production schema. Do not add sale_date, purchase_date, or variation cost columns. */
+export const STOCK_REPORT_SALE_LINE_SELECT = [
+  'id', 'product_id', 'variation_id', 'quantity', 'total', 'unit_price', 'discount_amount', 'sale_id', 'packing_details',
+  'sales!inner(id,company_id,status,invoice_no,invoice_date,discount_amount,branch_id,created_at,customer_bill_ref,attachments)',
+].join(',');
+
+export const STOCK_REPORT_PURCHASE_LINE_SELECT = [
+  'id', 'product_id', 'variation_id', 'quantity', 'total', 'unit_price', 'discount_amount', 'purchase_id', 'packing_details',
+  'purchases!inner(id,company_id,status,po_no,po_date,supplier_id,discount_amount,branch_id,created_at,attachments)',
+].join(',');
+
+export const STOCK_REPORT_MOVEMENT_SELECT = 'id,company_id,branch_id,product_id,variation_id,movement_type,reference_type,reference_id,quantity,unit_cost,total_cost,created_at,notes,box_change,piece_change';
+export const STOCK_REPORT_OPENING_SELECT = 'id,company_id,branch_id,product_id,variation_id,movement_type,reference_type,reference_id,quantity,unit_cost,created_at';
+export const STOCK_REPORT_PRODUCT_SELECT = 'id,company_id,sku,name,cost_price,retail_price,category_id,unit_id,is_active,product_categories(name),units(short_code,name)';
+export const STOCK_REPORT_PRODUCT_SELECT_PLAIN = 'id,company_id,sku,name,cost_price,retail_price,category_id,unit_id,is_active';
+export const STOCK_REPORT_VARIATION_SELECT = 'id,product_id,sku,attributes,price';
+export const STOCK_REPORT_BALANCE_SELECT = 'id,product_id,qty';
+export const STOCK_REPORT_CONTACT_SELECT = 'id,name,type';
+
 export function saleReturnDocumentWarning(input: {
   error: boolean;
   rowCount: number;
@@ -19,27 +38,19 @@ export function saleReturnDocumentWarning(input: {
 }
 
 export function stockReportPostgrestPaths(companyId: string, productIds: string[]) {
-  const saleSelect = [
-    'id', 'product_id', 'variation_id', 'quantity', 'total', 'unit_price', 'discount_amount', 'sale_id', 'packing_details',
-    'sales!inner(id,company_id,status,invoice_no,invoice_date,sale_date,discount_amount,branch_id,created_at,customer_bill_ref,attachments)',
-  ].join(',');
-  const purchaseSelect = [
-    'id', 'product_id', 'variation_id', 'quantity', 'total', 'unit_price', 'discount_amount', 'purchase_id', 'packing_details',
-    'purchases!inner(id,company_id,status,po_no,po_date,purchase_date,supplier_id,discount_amount,branch_id,created_at,attachments)',
-  ].join(',');
-  const movementSelect = 'id,company_id,branch_id,product_id,variation_id,movement_type,reference_type,reference_id,quantity,unit_cost,total_cost,created_at,notes,box_change,piece_change';
   const variationIds = productIds.filter(Boolean);
   return {
-    salesItems: `/rest/v1/${SALE_LINE_TABLE}?select=${encodeURIComponent(saleSelect)}&sales.company_id=eq.${companyId}&order=id.asc`,
-    purchaseItems: `/rest/v1/${PURCHASE_LINE_TABLE}?select=${encodeURIComponent(purchaseSelect)}&purchases.company_id=eq.${companyId}&order=id.asc`,
-    stockMovements: `/rest/v1/stock_movements?select=${encodeURIComponent(movementSelect)}&company_id=eq.${companyId}&order=id.asc`,
-    products: `/rest/v1/products?select=${encodeURIComponent('id,company_id,sku,name,cost_price,retail_price,category_id,unit_id,is_active,product_categories(name),units(short_code,name)')}&company_id=eq.${companyId}&order=id.asc`,
+    salesItems: `/rest/v1/${SALE_LINE_TABLE}?select=${encodeURIComponent(STOCK_REPORT_SALE_LINE_SELECT)}&sales.company_id=eq.${companyId}&order=id.asc`,
+    purchaseItems: `/rest/v1/${PURCHASE_LINE_TABLE}?select=${encodeURIComponent(STOCK_REPORT_PURCHASE_LINE_SELECT)}&purchases.company_id=eq.${companyId}&order=id.asc`,
+    stockMovements: `/rest/v1/stock_movements?select=${encodeURIComponent(STOCK_REPORT_MOVEMENT_SELECT)}&company_id=eq.${companyId}&order=id.asc`,
+    openingMovements: `/rest/v1/stock_movements?select=${encodeURIComponent(STOCK_REPORT_OPENING_SELECT)}&company_id=eq.${companyId}&or=(reference_type.eq.opening_balance,movement_type.ilike.opening*)&order=id.asc`,
+    products: `/rest/v1/products?select=${encodeURIComponent(STOCK_REPORT_PRODUCT_SELECT)}&company_id=eq.${companyId}&order=id.asc`,
     productVariations: variationIds.length
-      ? `/rest/v1/product_variations?select=${encodeURIComponent('id,product_id,sku,attributes,cost_price,purchase_price,retail_price,selling_price,price')}&product_id=in.(${variationIds.join(',')})`
+      ? `/rest/v1/product_variations?select=${encodeURIComponent(STOCK_REPORT_VARIATION_SELECT)}&product_id=in.(${variationIds.join(',')})`
       : null,
-    inventoryBalance: `/rest/v1/inventory_balance?select=${encodeURIComponent('id,product_id,qty')}&company_id=eq.${companyId}&order=id.asc`,
+    inventoryBalance: `/rest/v1/inventory_balance?select=${encodeURIComponent(STOCK_REPORT_BALANCE_SELECT)}&company_id=eq.${companyId}&order=id.asc`,
     saleReturnsOptional: `/rest/v1/sale_returns?select=id&company_id=eq.${companyId}&limit=1`,
-    contacts: `/rest/v1/contacts?select=${encodeURIComponent('id,name,contact_type')}&company_id=eq.${companyId}&contact_type=eq.supplier`,
+    contacts: `/rest/v1/contacts?select=${encodeURIComponent(STOCK_REPORT_CONTACT_SELECT)}&company_id=eq.${companyId}&type=eq.supplier`,
     branches: `/rest/v1/branches?select=${encodeURIComponent('id,name,company_id')}&company_id=eq.${companyId}`,
     companies: `/rest/v1/companies?select=name&id=eq.${companyId}`,
     lifecycleRpcProbe: '/rest/v1/rpc/get_stock_report_lifecycle',

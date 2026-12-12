@@ -17,7 +17,19 @@ import {
 } from '@/app/lib/stockReportLifecycle';
 import { normalizeAttachmentList } from '@/app/utils/transactionAttachments';
 import { stockReportPackingLabel } from '@/app/lib/stockReportTrace';
-import { saleReturnDocumentWarning } from '@/app/lib/stockReportReads';
+import {
+  SALE_LINE_TABLE,
+  PURCHASE_LINE_TABLE,
+  STOCK_REPORT_BALANCE_SELECT,
+  STOCK_REPORT_MOVEMENT_SELECT,
+  STOCK_REPORT_OPENING_SELECT,
+  STOCK_REPORT_PRODUCT_SELECT,
+  STOCK_REPORT_PRODUCT_SELECT_PLAIN,
+  STOCK_REPORT_PURCHASE_LINE_SELECT,
+  STOCK_REPORT_SALE_LINE_SELECT,
+  STOCK_REPORT_VARIATION_SELECT,
+  saleReturnDocumentWarning,
+} from '@/app/lib/stockReportReads';
 
 const PAGE = 1000;
 const SAFETY_CAP = 500000;
@@ -173,28 +185,18 @@ async function loadRpc(query: StockReportQuery): Promise<StockReportLine[]> {
 
 async function pageDocumentLines(
   label: string,
+  table: typeof SALE_LINE_TABLE | typeof PURCHASE_LINE_TABLE,
   companyColumn: 'purchases.company_id' | 'sales.company_id',
   companyId: string,
-  rich: string,
-  plain: string,
+  select: string,
 ): Promise<Array<Record<string, any>>> {
-  try {
-    return await pageRange(label, (from, to) =>
-      supabase.from(label.startsWith('Purchase') ? 'purchase_items' : 'sales_items')
-        .select(rich)
-        .eq(companyColumn, companyId)
-        .order('id', { ascending: true })
-        .range(from, to),
-    );
-  } catch {
-    return await pageRange(label, (from, to) =>
-      supabase.from(label.startsWith('Purchase') ? 'purchase_items' : 'sales_items')
-        .select(plain)
-        .eq(companyColumn, companyId)
-        .order('id', { ascending: true })
-        .range(from, to),
-    );
-  }
+  return pageRange(label, (from, to) =>
+    supabase.from(table)
+      .select(select)
+      .eq(companyColumn, companyId)
+      .order('id', { ascending: true })
+      .range(from, to),
+  );
 }
 
 async function saleReturnVisibility(companyId: string, movementHasReturn: boolean): Promise<string | null> {
@@ -215,21 +217,19 @@ async function saleReturnVisibility(companyId: string, movementHasReturn: boolea
 }
 
 async function loadDocuments(query: StockReportQuery): Promise<StockReportDocumentInput[]> {
-  const purchaseSelect = 'id, product_id, variation_id, quantity, total, unit_price, discount_amount, purchase_id, purchases!inner(id, company_id, status, po_no, po_date, purchase_date, supplier_id, discount_amount, branch_id)';
-  const saleSelect = 'id, product_id, variation_id, quantity, total, unit_price, discount_amount, sale_id, sales!inner(id, company_id, status, invoice_no, invoice_date, sale_date, discount_amount, branch_id)';
   const purchases = await pageDocumentLines(
     'Purchase lines',
+    PURCHASE_LINE_TABLE,
     'purchases.company_id',
     query.companyId,
-    `${purchaseSelect.replace('branch_id)', 'branch_id, created_at, attachments)')}, packing_details`,
-    purchaseSelect,
+    STOCK_REPORT_PURCHASE_LINE_SELECT,
   );
   const sales = await pageDocumentLines(
     'Sale lines',
+    SALE_LINE_TABLE,
     'sales.company_id',
     query.companyId,
-    `${saleSelect.replace('branch_id)', 'branch_id, created_at, customer_bill_ref, attachments)')}, packing_details`,
-    saleSelect,
+    STOCK_REPORT_SALE_LINE_SELECT,
   );
   const docs: StockReportDocumentInput[] = [];
   for (const row of purchases as Array<Record<string, any>>) {
@@ -247,7 +247,7 @@ async function loadDocuments(query: StockReportQuery): Promise<StockReportDocume
       quantity: qty,
       lineValue,
       headerDiscount: num(header.discount_amount),
-      documentDate: String(header.po_date || header.purchase_date || '1970-01-01'),
+      documentDate: String(header.po_date || '1970-01-01'),
       supplierId: header.supplier_id || null,
       documentNo: header.po_no || null,
       postedAt: header.created_at || null,
@@ -270,7 +270,7 @@ async function loadDocuments(query: StockReportQuery): Promise<StockReportDocume
       quantity: qty,
       lineValue,
       headerDiscount: num(header.discount_amount),
-      documentDate: String(header.invoice_date || header.sale_date || '1970-01-01'),
+      documentDate: String(header.invoice_date || '1970-01-01'),
       documentNo: header.invoice_no || null,
       customerBillRef: header.customer_bill_ref || null,
       postedAt: header.created_at || null,
@@ -285,7 +285,7 @@ async function loadOpeningMovements(query: StockReportQuery): Promise<StockRepor
   const rows = await pageRange('Opening movements', (from, to) =>
     supabase
       .from('stock_movements')
-      .select('id, company_id, branch_id, product_id, variation_id, movement_type, reference_type, reference_id, quantity, unit_cost, created_at')
+      .select(STOCK_REPORT_OPENING_SELECT)
       .eq('company_id', query.companyId)
       .or('reference_type.eq.opening_balance,movement_type.ilike.opening%')
       .order('id', { ascending: true })
@@ -317,7 +317,7 @@ async function loadAllMovements(query: StockReportQuery): Promise<StockReportMov
   const rows = await pageRange('Stock movements', (from, to) =>
     supabase
       .from('stock_movements')
-      .select('id, company_id, branch_id, product_id, variation_id, movement_type, reference_type, reference_id, quantity, unit_cost, total_cost, created_at, notes, box_change, piece_change')
+      .select(STOCK_REPORT_MOVEMENT_SELECT)
       .eq('company_id', query.companyId)
       .order('id', { ascending: true })
       .range(from, to),
@@ -331,7 +331,7 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
     products = await pageRange('Products', (from, to) =>
       supabase
         .from('products')
-        .select('id, company_id, sku, name, cost_price, retail_price, category_id, unit_id, is_active, product_categories(name), units(short_code, name)')
+        .select(STOCK_REPORT_PRODUCT_SELECT)
         .eq('company_id', query.companyId)
         .order('id', { ascending: true })
         .range(from, to),
@@ -340,7 +340,7 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
     products = await pageRange('Products', (from, to) =>
       supabase
         .from('products')
-        .select('id, company_id, sku, name, cost_price, retail_price, category_id, unit_id, is_active')
+        .select(STOCK_REPORT_PRODUCT_SELECT_PLAIN)
         .eq('company_id', query.companyId)
         .order('id', { ascending: true })
         .range(from, to),
@@ -354,7 +354,7 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
       if (!chunk.length) continue;
       const { data, error } = await supabase
         .from('product_variations')
-        .select('id, product_id, sku, attributes, cost_price, purchase_price, retail_price, selling_price, price')
+        .select(STOCK_REPORT_VARIATION_SELECT)
         .in('product_id', chunk);
       if (error) throw error;
       variations.push(...((data || []) as Array<Record<string, any>>));
@@ -367,7 +367,7 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
       if (!chunk.length) continue;
       const { data, error } = await supabase
         .from('product_variations')
-        .select('id, product_id, sku, attributes')
+        .select('id,product_id,sku,attributes')
         .in('product_id', chunk);
       if (error) break;
       variations.push(...((data || []) as Array<Record<string, any>>));
@@ -402,8 +402,7 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
     }
     for (const v of vars) {
       const attrs = v.attributes && typeof v.attributes === 'object' ? Object.values(v.attributes).filter((x) => String(x || '').trim()) : [];
-      const variationCost = num(v.cost_price) || num(v.purchase_price) || null;
-      const variationPrice = num(v.retail_price) || num(v.selling_price) || num(v.price) || null;
+      const variationPrice = num(v.price) || null;
       out.push({
         companyId: query.companyId,
         productId: p.id,
@@ -416,7 +415,6 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
         unit,
         sellingPrice: variationPrice || numOrNull(p.retail_price),
         productCostPrice: numOrNull(p.cost_price),
-        variationCostPrice: variationCost,
       });
     }
   }
@@ -429,7 +427,7 @@ async function attachCachedBalance(companyId: string, lines: StockReportLine[]):
     const rows = await pageRange('Inventory balance', (from, to) =>
       supabase
         .from('inventory_balance')
-        .select('id, product_id, qty')
+        .select(STOCK_REPORT_BALANCE_SELECT)
         .eq('company_id', companyId)
         .order('id', { ascending: true })
         .range(from, to),
