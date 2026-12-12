@@ -4,9 +4,14 @@
 \if :{?ALLOW_THREE_ITEM_REPAIR}
 \else
 \echo Refusing. Re-run with -v ALLOW_THREE_ITEM_REPAIR=yes
-\quit 2
+DO $$ BEGIN RAISE EXCEPTION 'REFUSED: set -v ALLOW_THREE_ITEM_REPAIR=yes'; END $$;
 \endif
 SELECT CASE WHEN :'ALLOW_THREE_ITEM_REPAIR' = 'yes' THEN 1 ELSE 1 / 0 END;
+\if :{?ALLOW_PENDING_SHIPPING_SL0028}
+SELECT set_config('repair.allow_pending_sl0028', :'ALLOW_PENDING_SHIPPING_SL0028', false);
+\else
+SELECT set_config('repair.allow_pending_sl0028', '0', false);
+\endif
 
 BEGIN;
 
@@ -62,14 +67,62 @@ BEGIN
     RAISE EXCEPTION 'STOP: source drift. Snapshot stays in stock_repair_before for this transaction only.';
   END IF;
   IF EXISTS (
+    SELECT 1 FROM stock_repair_before
+    WHERE lower(status) IS DISTINCT FROM 'final'
+  ) THEN
+    RAISE EXCEPTION 'STOP: a source sale is not final';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM sales s
+    JOIN stock_repair_before b ON b.sale_id = s.id
+    WHERE lower(COALESCE(s.shipping_status::text, '')) = 'pending'
+      AND NOT (
+        s.id = '2ba50783-d861-4bf7-9dd4-ff3faf6d4049'
+        AND current_setting('repair.allow_pending_sl0028', true) = '1'
+      )
+  ) THEN
+    RAISE EXCEPTION 'STOP: shipping_status is pending. SL-0028 is pending. Re-run with -v ALLOW_PENDING_SHIPPING_SL0028=1 only after the owner accepts that.';
+  END IF;
+  IF EXISTS (
     SELECT 1 FROM stock_movements sm
     JOIN stock_repair_before b ON b.sale_id = sm.reference_id AND b.product_id = sm.product_id
     WHERE lower(btrim(COALESCE(sm.reference_type, ''))) = 'sale'
       AND lower(btrim(COALESCE(sm.movement_type, ''))) IN ('sale', 'sale_cancelled')
   ) THEN
-    RAISE EXCEPTION 'STOP: a sale movement already exists for one of these lines';
+    RAISE EXCEPTION 'NO-OP exit 3: repair movements already exist; no rows changed';
   END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS public.stock_repair_20261212_balance_snapshot (
+  source text NOT NULL,
+  row_key text NOT NULL,
+  product_id uuid,
+  variation_id uuid,
+  branch_id uuid,
+  qty numeric,
+  boxes numeric,
+  pieces numeric,
+  captured_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (source, row_key)
+);
+DELETE FROM public.stock_repair_20261212_balance_snapshot;
+
+INSERT INTO public.stock_repair_20261212_balance_snapshot (source, row_key, product_id, qty)
+SELECT 'products.current_stock', p.id::text, p.id, p.current_stock
+FROM products p
+JOIN stock_repair_before b ON b.product_id = p.id;
+
+INSERT INTO public.stock_repair_20261212_balance_snapshot (source, row_key, product_id, variation_id, qty)
+SELECT 'product_variations.stock', v.id::text, v.product_id, v.id, v.stock
+FROM product_variations v
+WHERE v.id IN (SELECT variation_id FROM stock_repair_before WHERE variation_id IS NOT NULL);
+
+INSERT INTO public.stock_repair_20261212_balance_snapshot (source, row_key, product_id, branch_id, qty, boxes, pieces)
+SELECT 'inventory_balance', ib.id::text, ib.product_id, ib.branch_id, ib.qty, ib.boxes, ib.pieces
+FROM inventory_balance ib
+WHERE ib.company_id = '30bd8592-3384-4f34-899a-f3907e336485'
+  AND ib.product_id IN (SELECT product_id FROM stock_repair_before);
 
 INSERT INTO stock_movements (
   id, company_id, branch_id, product_id, variation_id,

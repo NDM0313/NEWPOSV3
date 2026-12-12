@@ -51,10 +51,19 @@ Not executed: the three-sale repair, the posting-fix migration, cache reconcilia
 | Main sync of the deployed reporting frontend | READY_FOR_APPROVAL. Branch `sync/main-reporting` at `f7fba8630a71b0afa31ed46324e964fd8b9b82ec`, PR #38. Not merged. 32 unit tests passed. Image `erp-frontend:sync-reporting` built locally as `b923afd074fb`. |
 | Deploy guard | COMPLETE in that PR. A push to main today still runs `deploy.sh` because main's workflow has not changed. After PR #38 merges, a push only builds. Shipping needs `workflow_dispatch` with deploy on and confirmation `ship-reporting-frontend`, and the reporting reads must still be in the tree. |
 | Shared bill reference | READY_FOR_APPROVAL. Branch `cursor/shared-txn-refs-4711` at `5bc68f3b757f8b43865576ee771bfac478c7e9e2`, PR #39, based on the sync branch. Not merged and not deployed. |
-| `complete_sale_stock_posting` | READY_FOR_APPROVAL. `migrations/20261212210000_complete_sale_stock_posting_finish.sql`. Throwaway database `stock_posting_syntax` ran `01_posting_test.sql` and rolled back. Not applied to production. |
-| Three-item repair | READY_FOR_APPROVAL. `reports/stock-report-reconciliation-20261212/staging-run/04_three_item_apply.sql`. Not executed. Cache file is separate and later. |
-| RLS and attachment bucket scope | READY_FOR_APPROVAL. `08_rls_company_scope.sql` plus rollback. Not applied. |
-| Backup hardening, firewall, SSH, secret rotation | BLOCKED. Not in this change. |
+| `complete_sale_stock_posting` | READY_FOR_APPROVAL. Isolated staging passed direct-final, multi-item, packing, combo, concurrency, draft to final, edit, cancel/reopen, return ignored, isolation, and journals unchanged. A dry run of all 267 final sales would post only the 3 candidates. `01_posting_test.sql` now fills `products.retail_price`, `sales.type`, `payment_status`, `subtotal`, and `sales_items.product_name` / `sku`. Not applied to production. |
+| Three-item repair | READY_FOR_APPROVAL. Staging balances matched 0014 27,004.57 (30 movements) and 0003-3 397.50 (33 movements, variation 2,296.35). Drift abort passed. `04` now refuses pending `shipping_status` unless `-v ALLOW_PENDING_SHIPPING_SL0028=1` (SL-0028 is pending). A second `04` exits 3 and changes nothing. `04` snapshots balances; `07` restores them. `06` also sets `products.current_stock` and `product_variations.stock`, with `11_cache_rollback.sql`. Not executed on production. |
+| RLS and attachment bucket scope | READY_FOR_APPROVAL after the staging blockers. `sale_returns` stays insertable with `FOR ALL` scoped by `get_user_company_id()`. `10` recreates the captured original policy. Child tables use that same function. `payment-attachments/journal-entries/{companyId}/` stays visible for that company. Not applied to production. |
+| Backup hardening, firewall, SSH, secret rotation | BLOCKED. `erp-stage-gateway` was stopped 02:40 PKT, which closed the public api-stage path into production storage. `prod service_role` is still in `stacks/erp-db/.env`. Rotation is waiting for approval. |
+
+## Owner decisions — do not repair yet
+
+Isolated staging from the `20261213-0235` checkpoint, recorded only:
+
+- DIN CHINA final credit notes `CN2025/0001` through `CN2026/0004`, created 2026-06-15 as an imported batch, have no stock movements.
+- DIN Bridal has 9 unposted final lines, mostly `CUSTOM-*`, including SL-0131 `PRD-0001-6` quantity 2.5. Its 37-product cache differs from the ledger by 161.50.
+- Couture `products.current_stock` is stale: 431 rows are zero, while `inventory_balance` matches the ledger.
+- These are not in the three-item package and were not repaired.
 
 Run order for isolated staging: `reports/stock-report-reconciliation-20261212/staging-run/README.md`.
 

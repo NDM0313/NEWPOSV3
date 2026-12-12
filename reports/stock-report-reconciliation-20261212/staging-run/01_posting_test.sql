@@ -34,17 +34,22 @@ BEGIN
   ON CONFLICT (id) DO NOTHING;
   INSERT INTO contacts (id, company_id, type, name) VALUES (v_contact, v_company, 'customer', 'posting-test')
   ON CONFLICT (id) DO NOTHING;
-  INSERT INTO products (id, company_id, name, sku, cost_price, is_combo_product)
-  VALUES (v_product, v_company, 'Velvet', 'TEST-0014', 12.5, false),
-         (v_combo, v_company, 'Combo', 'TEST-COMBO', 9, true)
+  INSERT INTO products (id, company_id, name, sku, cost_price, retail_price, is_combo_product)
+  VALUES (v_product, v_company, 'Velvet', 'TEST-0014', 12.5, 400, false),
+         (v_combo, v_company, 'Combo', 'TEST-COMBO', 9, 400, true)
   ON CONFLICT (id) DO NOTHING;
-  INSERT INTO sales (id, company_id, branch_id, invoice_no, invoice_date, customer_id, customer_name, status, total)
-  VALUES (v_sale, v_company, v_branch, 'TEST-SL', DATE '2026-12-12', v_contact, 'posting-test', 'final', 400);
-  INSERT INTO sales_items (id, sale_id, product_id, quantity, unit_price, total)
+  INSERT INTO sales (
+    id, company_id, branch_id, invoice_no, invoice_date, customer_id, customer_name,
+    status, type, payment_status, subtotal, total
+  ) VALUES (
+    v_sale, v_company, v_branch, 'TEST-SL', DATE '2026-12-12', v_contact, 'posting-test',
+    'final', 'invoice', 'unpaid', 3800, 3800
+  );
+  INSERT INTO sales_items (id, sale_id, product_id, product_name, sku, quantity, unit_price, total)
   VALUES
-    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', v_sale, v_product, 3.5, 400, 1400),
-    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', v_sale, v_product, 4.0, 400, 1600),
-    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12', v_sale, v_combo, 2, 400, 800);
+    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa10', v_sale, v_product, 'Velvet', 'TEST-0014', 3.5, 400, 1400),
+    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa11', v_sale, v_product, 'Velvet', 'TEST-0014', 4.0, 400, 1600),
+    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa12', v_sale, v_combo, 'Combo', 'TEST-COMBO', 2, 400, 800);
 
   v_n := public.complete_sale_stock_posting(v_sale);
   IF v_n <> 1 THEN
