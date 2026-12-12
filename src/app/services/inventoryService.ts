@@ -60,9 +60,7 @@ const negativeStockWarnedIds = new Set<string>();
 /** Variation select layers ordered by likelihood — actual minimal schema first, richer schemas as fallback. */
 const PRODUCT_VARIATIONS_OVERVIEW_SELECT_LAYERS = [
   'id, product_id, sku, barcode, attributes, price, stock, is_active',
-  'id, product_id, sku, barcode, attributes, cost_price, purchase_price, retail_price, selling_price, wholesale_price, price',
-  'id, product_id, sku, barcode, attributes, cost_price, retail_price, wholesale_price, price',
-  'id, product_id, sku, barcode, attributes',
+  'id, product_id, sku, attributes, price',
   'id, product_id, sku, attributes',
   'id, product_id, sku',
 ] as const;
@@ -707,6 +705,13 @@ export const inventoryService = {
     productId: string,
     branchId?: string | null
   ): Promise<Array<{ id: string; sku: string; name?: string; attributes: Record<string, unknown>; stock: number }>> {
+    const { data: owned } = await supabase
+      .from('products')
+      .select('id')
+      .eq('id', productId)
+      .eq('company_id', companyId)
+      .maybeSingle();
+    if (!owned) return [];
     const { data: variations, error: varError } = await supabase
       .from('product_variations')
       .select('id, product_id, sku, attributes')
@@ -1158,25 +1163,13 @@ export const inventoryService = {
       let unitCost = Number(row.unitCost) || 0;
       if (!(unitCost > 0)) {
         try {
-          if (row.variationId) {
-            const { data: pv } = await supabase
-              .from('product_variations')
-              .select('cost_price, purchase_price')
-              .eq('id', row.variationId)
-              .maybeSingle();
-            unitCost =
-              Number((pv as { cost_price?: number; purchase_price?: number } | null)?.cost_price) ||
-              Number((pv as { cost_price?: number; purchase_price?: number } | null)?.purchase_price) ||
-              0;
-          }
-          if (!(unitCost > 0)) {
-            const { data: prod } = await supabase
-              .from('products')
-              .select('cost_price')
-              .eq('id', row.productId)
-              .maybeSingle();
-            unitCost = Number((prod as { cost_price?: number } | null)?.cost_price) || 0;
-          }
+          const { data: prod } = await supabase
+            .from('products')
+            .select('cost_price')
+            .eq('id', row.productId)
+            .eq('company_id', companyId)
+            .maybeSingle();
+          unitCost = Number((prod as { cost_price?: number } | null)?.cost_price) || 0;
         } catch {
           /* ignore */
         }
@@ -1296,8 +1289,7 @@ export const inventoryService = {
     query = applyBranchStockMovementFilter(query, branchId);
     const { data: movements, error } = await query;
     if (error) {
-      console.warn('[INVENTORY SERVICE] getMovementAggregates error:', error.message);
-      return [];
+      throw new Error(error.message || 'Stock movement aggregates could not be loaded.');
     }
     if (!movements?.length) return [];
 
