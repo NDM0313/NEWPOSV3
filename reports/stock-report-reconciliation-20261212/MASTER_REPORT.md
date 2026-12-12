@@ -11,7 +11,7 @@
 | 5 | Role and RLS recovery | PARTIAL. Platform roles come from init. `n8n_ig_migration` and `n8n_evo_mirror` and four policies do not. `ensure_rls` needs a `postgres` restore or a recreate. |
 | 6 | Network security | BLOCKED. Database and admin ports are open on the home LAN. ufw is inactive. An outside test was inconclusive. The `erp-stage` gateway can sign production storage. Firewall is not enabled. |
 | 7 | Isolated real-auth staging | BLOCKED. Compose is written and not started. The `erp-db` stack is not isolated. |
-| 8 | Inventory core integration | PARTIAL. Stock report and the quantity-gap posting function are in this branch. Not every screen is proven, and nothing is deployed. |
+| 8 | Inventory core integration | PARTIAL. The reporting frontend is deployed at `cf7e1cb4`. The quantity-gap posting function is not on production. |
 | 9 | Historical repair readiness | PARTIAL. The three-item package rehearsed on `stock_report_repair_rehearsal` and refuses every other database. Not run on production. The 80 grain mismatches are not in it. |
 | 10 | Cache repair readiness | BLOCKED. Separate from the movement repair. Not run. |
 
@@ -21,28 +21,34 @@ The 2026-12-13 00:46 PKT server pass is now in `docs/safety/BACKUP_HARDENING_PLA
 
 Branch `release/reporting-only` at `cf7e1cb46b427a7605633bfb4914bab6c1295a03`, cut from main `078e4965`. It contains the stock report, the net-sold ledger total, bill reference, packing, and attachment preview. It does not contain posting, migrations, repair scripts, backup scripts, or the Safety Center. Production has no `get_stock_report_lifecycle`, so the page reads paginated `stock_movements`. Sale lines are `sales_items` filtered by `sales.company_id`. Purchase lines are `purchase_items` filtered by `purchases.company_id`. Variations are loaded only for product ids from that company. Not merged.
 
-**Deploy: BLOCKED.** The owner authorized a frontend-only ship of `cf7e1cb4`. GitHub Actions dispatch of **Deploy frontend** on `release/reporting-only` with deploy on returned HTTP 403 `Resource not accessible by integration`. No run was created. The live site was not changed, so rollback was not run. The frontend still in production is `fdd3c17dae920b9947778f2e68ec508b78594905`.
+## FINAL RELEASE
 
-Checkpoint, done by the owner: prod dump sha256 `d6e7ddb8cec7a5fd653b25181c9f8100d39b526ed7ab7fac530c1e3477e6235e`, 00:56 PKT, `/home/ndm313/m70q/checkpoints/20261213-reporting-release/` on dinserver.
+**Verdict: REPORTING_RELEASE_DEPLOYED_PASS**
 
-Staging PASS on `cf7e1cb4` with a real JWT against the restored production schema: all 12 queries returned 200/206 or the expected PGRST202 404. `sales_items` 170, `purchase_items` 51, `stock_movements` 198, `products` 31, variations 16. Sums: 0014 = 30,988.67, 0003-3 = 733.50. Pagination ok.
+Deployed SHA `cf7e1cb46b427a7605633bfb4914bab6c1295a03`. Not merged. Frontend only. `supabase-db`, PostgREST, and Auth were not restarted.
 
-Live checks before the failed dispatch, unchanged after it: `https://erp.ndmcore.com/` HTTP 200, assets `index-CAfX6XIH.js` and `index-BTFCvee-.css` (sha256 `6a8abc3174b71e4016d6e0bdf411c823c1fbf63e788ff0dbf2f964abb33458e3`). `https://erp.ndmcore.com/m/` HTTP 200, assets `index-B2DYgqA7.js` and `index-CJfDM76C.css` (sha256 `72bb85331511cf9eac5e45bcafdf6194fd5776f2bc7f3b1e41dfa9275e22cc67`). `https://api.ndmcore.com/` HTTP 401, body `User authentication failed. Missing username and password.` Deploy run link: none.
+Checkpoint: `/home/ndm313/m70q/checkpoints/20261213-reporting-release/` on dinserver, 00:56 PKT, prod dump sha256 `d6e7ddb8cec7a5fd653b25181c9f8100d39b526ed7ab7fac530c1e3477e6235e`. The checkpoint stays. Isolated staging `erpstg` is being torn down.
 
-Rollback, app only, if a later ship is bad. Do not run `ship-frontend.sh` for this, because it retags the running container as `erp-frontend:prev` first. Do not touch the database.
+Staging on the restored production schema, real JWT: first pass on `35124272` returned HTTP 400 / `42703` for `sales.sale_date`, `purchases.purchase_date`, variation `cost_price`, and `contacts.contact_type`. `cf7e1cb4` removed those. Second pass: all 12 queries 200/206 or the expected PGRST202 404. `sales_items` 170, `purchase_items` 51, `stock_movements` 198, `products` 31, variations 16. Sums: Velvet 0014 = 30,988.67, TR 0003-3 = 733.50. Pagination ok.
+
+Deploy run: https://github.com/NDM0313/NEWPOSV3/actions/runs/49022312022 — `workflow_dispatch` of `deploy-vps.yml` on `release/reporting-only` at `cf7e1cb4`, 01:27:11–01:29:21 PKT, success. Only `erp-frontend` was recreated. The previous container image is `erp-frontend:prev` (`fdd3c17d`).
+
+Live checks: `https://erp.ndmcore.com/` HTTP 200, `assets/index-CEad_4QF.js` (was `index-CAfX6XIH.js`, now 404). `https://erp.ndmcore.com/m/` HTTP 200, `assets/index-CibXngNv.js` (was `index-B2DYgqA7.js`; that URL now returns the HTML shell, not the old script). Both new scripts are `application/javascript` 200. `https://api.ndmcore.com/` still HTTP 401, `User authentication failed. Missing username and password.` Production read-only after deploy, DIN CHINA: sales 130, `sales_items` 170, `stock_movements` 198, purchases 5, `journal_entries` 812, `sale_returns` 5, products 31. Velvet 0014 30,988.67. TR 0003-3 733.50.
+
+Rollback, app only, on the VPS. `erp-frontend:prev` is `fdd3c17d`. Do not touch the database.
 
 ```
 docker tag erp-frontend:prev erp-frontend:ci
-docker compose -f /root/NEWPOSV3/deploy/docker-compose.prod.yml --env-file /root/NEWPOSV3/.env.production up -d --no-build --force-recreate --no-deps erp
+bash /root/NEWPOSV3/deploy/ship-frontend.sh
 ```
 
-Remaining, still not approved: the three-sale repair, the posting-fix migration, cache reconciliation, the `sale_returns` RLS bug (`users.id` compared with `auth.uid()`), company scoping on `sales_items` / `purchase_items` / `sale_return_items` / `product_variations`, backup hardening, firewall and SSH, secret rotation, and tearing down the `erpstg` stack.
+Not executed: the three-sale repair, the posting-fix migration, cache reconciliation, the `sale_returns` RLS bug (`users.id` compared with `auth.uid()`), company scoping on `sales_items` / `purchase_items` / `sale_return_items` / `product_variations`, attachment bucket scoping, backup hardening / encryption / storage files, firewall and SSH, and secret rotation.
 
 Known issue, not changed: `sale_returns` row security compares `users.id` with `auth.uid()`, so many logins see no return documents. Return quantities on the report still come from `stock_movements`. DIN CHINA on the restored staging snapshot: Velvet 0014 ledger 30,988.67 (28 movements), TR 0003-3 ledger 733.50 (32 movements), 31 products, 198 stock movements, 130 sales, 5 purchases, 5 sale returns.
 
-The approved ship is the GitHub Actions workflow **Deploy frontend** on `release/reporting-only` with deploy on. It builds the image in Actions, loads `erp-frontend:ci`, tags the running container `erp-frontend:prev`, and recreates only `erp-frontend`. It does not run `deploy.sh` and it does not touch Supabase. That dispatch could not be started from this agent.
+The ship that ran was GitHub Actions **Deploy frontend** on `release/reporting-only` with deploy on. It built the image in Actions, loaded `erp-frontend:ci`, tagged the running container `erp-frontend:prev`, and recreated only `erp-frontend`. It did not run `deploy.sh` and it did not touch Supabase.
 
-Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend SHA on record is `fdd3c17dae920b9947778f2e68ec508b78594905`.
+Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend is `cf7e1cb46b427a7605633bfb4914bab6c1295a03`. The previous frontend, kept as `erp-frontend:prev`, is `fdd3c17dae920b9947778f2e68ec508b78594905`.
 
 Backup restoration of `erp_backup_20261212_030001.tar.gz` is verified. See `docs/safety/RESTORE_TEST_20261213.md`. A full pass still needs a real Supabase Auth and PostgREST staging that cannot see production, the ERP save sequence through that API, and cross-screen checks on that staging. The `erp-db` stack on dinserver routes storage and REST at production, so it is not that staging. The auth stand-in from the earlier local pass is not acceptance.
 
