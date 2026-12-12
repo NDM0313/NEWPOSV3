@@ -1,6 +1,8 @@
 #!/bin/bash
-# One-shot deploy script. Run from project root.
-# On VPS:  cd /root/NEWPOSV3  then  bash deploy/deploy.sh
+# Manual full deploy (build on the VPS + Supabase JWT/Kong repair).
+# Automatic frontend releases do NOT call this file. They use
+# .github/workflows/deploy-vps.yml and deploy/ship-frontend.sh (erp container only).
+# On VPS, only when you intend the Supabase side effects: bash deploy/deploy.sh
 # Auto-fixes (run on every deploy): Studio storage JWT, expenses columns, storage buckets, storage RLS, RLS performance, enable RLS on public tables (Security Advisor), Studio settings API.
 # DB backup (manual/cron): bash deploy/backup-supabase-db.sh [retention_days] — see deploy/SELF_HOSTED_STUDIO_GAPS.md
 # Fixes-only (no build):  DEPLOY_ONLY_FIXES=1 bash deploy/deploy.sh   or   bash deploy/apply-fixes-now.sh
