@@ -120,7 +120,7 @@ import { SaleItemsSection } from './SaleItemsSection';
 import { PaymentAttachments, PaymentAttachment } from '../payments/PaymentAttachments';
 import { UnifiedPaymentDialog } from '@/app/components/shared/UnifiedPaymentDialog';
 import { uploadSaleAttachments, MAX_FILE_SIZE_BYTES as ATTACHMENT_MAX_BYTES } from '@/app/utils/uploadTransactionAttachments';
-import { prepareAttachmentFilesForUpload } from '@/app/utils/imageCompression';
+import { prepareAttachmentFilesForUpload, RAW_IMAGE_PROCESS_CAP_BYTES } from '@/app/utils/imageCompression';
 import { handleAttachmentPaste } from '@/app/utils/pasteAttachmentFiles';
 import { useSupabase } from '@/app/context/SupabaseContext';
 import { expenseCategoryService, type ExpenseCategoryTreeItem } from '@/app/services/expenseCategoryService';
@@ -3689,7 +3689,7 @@ export const SaleForm = ({ sale: initialSale, convertToFinal, onClose }: SaleFor
                                                         setIsProcessingSaleAttachments(false);
                                                     }
                                                 })();
-                                            }, { maxBytes: ATTACHMENT_MAX_BYTES });
+                                            }, { maxBytes: ATTACHMENT_MAX_BYTES, imageRawCapBytes: RAW_IMAGE_PROCESS_CAP_BYTES });
                                         }}
                                         onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-blue-500/50', 'bg-muted/30'); }}
                                         onDragLeave={(e) => { e.currentTarget.classList.remove('border-blue-500/50', 'bg-muted/30'); }}

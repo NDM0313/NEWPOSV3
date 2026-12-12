@@ -4,6 +4,8 @@ import { CustomSelect } from '../common';
 import { MediaSourcePicker } from '../shared/MediaSourcePicker';
 import { DateInputField } from '../shared/DateTimePicker';
 import { uploadRentalPickupDoc } from '../../api/rentalPickupDocs';
+import { MAX_FILE_SIZE_BYTES } from '../../api/paymentAttachments';
+import { prepareAttachmentFilesForUpload } from '../../utils/imageCompression';
 import type { MarkRentalPickedUpPayload, RentalDetail } from '../../api/rentals';
 import { localNowDateString } from '../../utils/localDate';
 import { formatDate } from '../accounts/reports/_shared/format';
@@ -154,6 +156,27 @@ export function RentalPickupModal({
     }
   };
 
+  const takePhoto = async (picked: File[], assign: (file: File | null) => void) => {
+    const raw = picked[0];
+    if (!raw) return;
+    const type = (raw.type || '').toLowerCase();
+    const image = type.startsWith('image/') || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(raw.name || '');
+    // Gallery files already under the upload cap stay as picked. Oversized clipboard
+    // PNGs (iOS paste) are compressed before they are stored on the form.
+    if (!image || raw.size <= MAX_FILE_SIZE_BYTES) {
+      setError('');
+      assign(raw);
+      return;
+    }
+    const { files, skippedMessages } = await prepareAttachmentFilesForUpload([raw], MAX_FILE_SIZE_BYTES);
+    if (!files[0]) {
+      setError(skippedMessages[0] || 'Could not use that photo. Try the gallery picker.');
+      return;
+    }
+    setError('');
+    assign(files[0]);
+  };
+
   const itemSummary =
     rental.items.map((i) => `${i.productName}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`).join(', ') || '—';
 
@@ -249,9 +272,9 @@ export function RentalPickupModal({
               accent="rental"
             />
             <div className="grid grid-cols-1 gap-3">
-              <PhotoSlot label="Document front (optional)" file={frontFile} onPick={(f) => setFrontFile(f[0] ?? null)} onClear={() => setFrontFile(null)} disabled={loading || uploading} />
-              <PhotoSlot label="Document back (optional)" file={backFile} onPick={(f) => setBackFile(f[0] ?? null)} onClear={() => setBackFile(null)} disabled={loading || uploading} />
-              <PhotoSlot label="Customer live photo (optional)" file={customerPhotoFile} onPick={(f) => setCustomerPhotoFile(f[0] ?? null)} onClear={() => setCustomerPhotoFile(null)} disabled={loading || uploading} />
+              <PhotoSlot label="Document front (optional)" file={frontFile} onPick={(f) => void takePhoto(f, setFrontFile)} onClear={() => setFrontFile(null)} disabled={loading || uploading} />
+              <PhotoSlot label="Document back (optional)" file={backFile} onPick={(f) => void takePhoto(f, setBackFile)} onClear={() => setBackFile(null)} disabled={loading || uploading} />
+              <PhotoSlot label="Customer live photo (optional)" file={customerPhotoFile} onPick={(f) => void takePhoto(f, setCustomerPhotoFile)} onClear={() => setCustomerPhotoFile(null)} disabled={loading || uploading} />
             </div>
             <label className="flex items-center gap-2 cursor-pointer">
               <input

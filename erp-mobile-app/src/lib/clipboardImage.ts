@@ -3,14 +3,24 @@ import { normalizePickedImageFiles } from './mediaPick';
 import { IosPasteboardPluginMissingError, readIosPasteboardImageFile } from './iosPasteboardImage';
 
 const IMAGE_CLIPBOARD_TYPES = [
-  'image/png',
   'image/jpeg',
   'image/jpg',
   'image/webp',
+  'image/png',
   'image/gif',
   'image/heic',
   'image/heif',
+  'image/tiff',
 ];
+
+/** Compact representations. Read these before a full-resolution PNG. */
+const COMPACT_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/webp']);
+
+/**
+ * Stop once a heavy representation is already small enough to upload.
+ * Avoids materializing iOS Safari's multi‑10MB PNG when HEIC/GIF is also offered.
+ */
+const COMPACT_ENOUGH_BYTES = 8 * 1024 * 1024;
 const IMAGE_URL_EXT = /\.(jpe?g|png|webp|gif|heic|heif)(\?|#|$)/i;
 
 export class ClipboardImageError extends Error {
@@ -57,20 +67,68 @@ function imageTypesOnItem(item: ClipboardItem): string[] {
   return [...new Set([...fromKnown, ...fromAny])];
 }
 
-async function readImageFromClipboardItems(items: ClipboardItem[]): Promise<File | null> {
-  for (const item of items) {
-    for (const type of imageTypesOnItem(item)) {
-      try {
-        const blob = await item.getType(type);
-        if (blob && blob.size > 0) {
-          return blobToImageFile(blob, type);
-        }
-      } catch {
-        /* try next type */
-      }
-    }
+function heavyTypeRank(type: string): number {
+  const t = type.toLowerCase();
+  if (t === 'image/heic' || t === 'image/heif') return 0;
+  if (t === 'image/gif') return 1;
+  if (t === 'image/png') return 2;
+  if (t === 'image/tiff' || t === 'image/tif') return 3;
+  if (t === 'image/bmp' || t === 'image/x-ms-bmp') return 4;
+  return 5;
+}
+
+async function readBlob(item: ClipboardItem, type: string): Promise<Blob | null> {
+  try {
+    const blob = await item.getType(type);
+    if (blob && blob.size > 0) return blob;
+  } catch {
+    /* try next type */
   }
   return null;
+}
+
+function smallestBlob(blobs: { blob: Blob; type: string }[]): { blob: Blob; type: string } {
+  return blobs.reduce((best, next) => (next.blob.size < best.blob.size ? next : best));
+}
+
+/**
+ * iOS Safari often exposes the same photo as a multi‑10MB PNG plus a smaller
+ * JPEG/HEIC. Prefer the compact type and do not materialize the PNG when a
+ * smaller representation is already in hand.
+ */
+async function readImageFromClipboardItems(items: ClipboardItem[]): Promise<File | null> {
+  let best: { blob: Blob; type: string } | null = null;
+
+  for (const item of items) {
+    const types = imageTypesOnItem(item);
+    const compactTypes = types.filter((type) => COMPACT_IMAGE_TYPES.has(type.toLowerCase()));
+    const heavyTypes = types
+      .filter((type) => !COMPACT_IMAGE_TYPES.has(type.toLowerCase()))
+      .sort((a, b) => heavyTypeRank(a) - heavyTypeRank(b));
+
+    const compactBlobs: { blob: Blob; type: string }[] = [];
+    for (const type of compactTypes) {
+      const blob = await readBlob(item, type);
+      if (blob) compactBlobs.push({ blob, type: blob.type || type });
+    }
+
+    let chosen: { blob: Blob; type: string } | null = compactBlobs.length ? smallestBlob(compactBlobs) : null;
+
+    if (!chosen) {
+      for (const type of heavyTypes) {
+        const blob = await readBlob(item, type);
+        if (!blob) continue;
+        const next = { blob, type: blob.type || type };
+        if (!chosen || next.blob.size < chosen.blob.size) chosen = next;
+        if (chosen.blob.size <= COMPACT_ENOUGH_BYTES) break;
+      }
+    }
+
+    if (chosen && (!best || chosen.blob.size < best.blob.size)) best = chosen;
+  }
+
+  if (!best) return null;
+  return blobToImageFile(best.blob, best.type);
 }
 
 function looksLikeImageUrl(text: string): boolean {
@@ -138,6 +196,42 @@ export async function hasClipboardPasteableImage(): Promise<boolean> {
   return false;
 }
 
+function isCompactImageType(type: string): boolean {
+  return (
+    type === 'image/jpeg' ||
+    type === 'image/jpg' ||
+    type === 'image/webp' ||
+    type === 'image/heic' ||
+    type === 'image/heif'
+  );
+}
+
+function isHeavyImageType(type: string): boolean {
+  return type === 'image/png' || type === 'image/tiff' || type === 'image/tif' || type === 'image/bmp';
+}
+
+/**
+ * iOS paste can offer one photo as a huge PNG plus a smaller JPEG/HEIC.
+ * Drop only that bloated heavy twin. Several files of the same type (a real
+ * multi-file paste) are left intact.
+ */
+export function preferCompactPasteFiles(files: File[]): File[] {
+  if (files.length <= 1) return files;
+  const types = files.map((file) => (file.type || '').toLowerCase());
+  if (new Set(types).size !== files.length) return files;
+
+  const compacts = files.filter((file) => isCompactImageType((file.type || '').toLowerCase()));
+  const heavies = files.filter((file) => isHeavyImageType((file.type || '').toLowerCase()));
+  if (!compacts.length || !heavies.length) return files;
+
+  const smallestCompact = compacts.reduce((best, file) => (file.size < best.size ? file : best));
+  const heavyIsBloated = heavies.some(
+    (file) => file.size >= smallestCompact.size * 2 && file.size > COMPACT_ENOUGH_BYTES,
+  );
+  if (!heavyIsBloated) return files;
+  return [smallestCompact];
+}
+
 /** Extract image files from a native paste event (desktop Ctrl+V / some mobile keyboards). */
 export function filesFromPasteEvent(event: ClipboardEvent): File[] {
   const out: File[] = [];
@@ -151,7 +245,7 @@ export function filesFromPasteEvent(event: ClipboardEvent): File[] {
     const file = item.getAsFile();
     if (file && file.size > 0) out.push(file);
   }
-  return out;
+  return preferCompactPasteFiles(out);
 }
 
 const EMPTY_CLIPBOARD_MSG =

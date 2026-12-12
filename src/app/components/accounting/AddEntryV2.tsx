@@ -83,7 +83,7 @@ import {
   uploadUnifiedStylePaymentAttachments,
   MAX_FILE_SIZE_BYTES as ATTACHMENT_MAX_BYTES,
 } from '@/app/utils/uploadTransactionAttachments';
-import { prepareAttachmentFilesForUpload } from '@/app/utils/imageCompression';
+import { prepareAttachmentFilesForUpload, RAW_IMAGE_PROCESS_CAP_BYTES } from '@/app/utils/imageCompression';
 import { formatAccountSelectOptionLabel } from '@/app/lib/accountPostingInOutLabel';
 import { AccountPickerFieldLabel } from '@/app/components/accounting/AccountPickerFieldLabel';
 import { SearchableAccountSelect } from '@/app/components/accounting/SearchableAccountSelect';
@@ -2003,6 +2003,7 @@ export function AddEntryV2({
                               onPaste={(e) => {
                                 handleAttachmentPaste(e, (files) => void mergeEntryAttachmentFiles(files), {
                                   maxBytes: ATTACHMENT_MAX_BYTES,
+                                  imageRawCapBytes: RAW_IMAGE_PROCESS_CAP_BYTES,
                                 });
                               }}
                               onDragOver={(e) => {
