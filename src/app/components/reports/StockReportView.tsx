@@ -136,6 +136,7 @@ export type StockReportViewProps = {
   onOpenLedger: (line: StockReportLine) => void;
   loadDrilldown: (line: StockReportLine) => Promise<StockReportDrilldown>;
   companyId?: string | null;
+  searchDocuments?: Array<{ productId: string; documentNo?: string | null; customerBillRef?: string | null }>;
   onExportPDF: (title: string, headers: string[], rows: (string | number)[][], stats: Array<{ label: string; value: string }>) => void;
   stagingBanner?: string | null;
   headerExtra?: React.ReactNode;
@@ -169,10 +170,15 @@ export function StockReportView(props: StockReportViewProps) {
     let list = lines || [];
     if (searchTerm) {
       const q = searchTerm.toLowerCase();
+      const docs = props.searchDocuments || [];
       list = list.filter((r) =>
         r.productName.toLowerCase().includes(q) ||
         r.sku.toLowerCase().includes(q) ||
-        r.variationLabel.toLowerCase().includes(q),
+        r.variationLabel.toLowerCase().includes(q) ||
+        docs.some((d) => d.productId === r.productId && (
+          String(d.documentNo || '').toLowerCase().includes(q) ||
+          String(d.customerBillRef || '').toLowerCase().includes(q)
+        )),
       );
     }
     if (categoryFilter !== 'all') list = list.filter((r) => r.category === categoryFilter);
@@ -184,7 +190,7 @@ export function StockReportView(props: StockReportViewProps) {
       });
     }
     return list;
-  }, [lines, searchTerm, categoryFilter, statusFilter]);
+  }, [lines, searchTerm, categoryFilter, statusFilter, props.searchDocuments]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize) || 1);
   const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -315,7 +321,7 @@ export function StockReportView(props: StockReportViewProps) {
 
       <div className="shrink-0 border-b border-border">
         <ListToolbar
-          search={{ value: searchTerm, onChange: (v) => { setSearchTerm(v); setPage(1); }, placeholder: 'Search by product, SKU, or variation...' }}
+          search={{ value: searchTerm, onChange: (v) => { setSearchTerm(v); setPage(1); }, placeholder: 'Search by product, SKU, invoice, or bill no...' }}
           rowsSelector={{ value: pageSize, onChange: (n) => { setPageSize(n); setPage(1); }, totalItems: filtered.length, options: [25, 50, 100], showAllOption: false }}
           columnsManager={{
             columns: COLUMNS.map((c) => ({ key: c.key, label: c.label })),
@@ -515,20 +521,25 @@ function FilterSelect({ label, value, onChange, children }: { label: string; val
 
 function TraceBits({
   reference,
+  billLine,
   dateLabel,
   packingLabel,
   attachmentCount,
   onOpen,
 }: {
   reference: string;
+  billLine?: string;
   dateLabel: string;
   packingLabel: string;
   attachmentCount: number;
   onOpen?: () => void;
 }) {
   return (
-    <span className="inline-flex items-center gap-1 flex-wrap">
-      <span>{reference || 'Document'} · {dateLabel}</span>
+    <span className="inline-flex items-start gap-2 flex-wrap">
+      <span className="inline-flex flex-col">
+        <span>{reference || 'Document'} · {dateLabel}</span>
+        {billLine ? <span className="text-xs">{billLine}</span> : null}
+      </span>
       {packingLabel ? <span>· {packingLabel}</span> : null}
       {attachmentCount > 0 && onOpen ? <TransactionAttachmentIconButton onClick={onOpen} /> : null}
       {attachmentCount > 0 && !onOpen ? <span>· {attachmentCount} attachment{attachmentCount === 1 ? '' : 's'}</span> : null}
@@ -559,6 +570,7 @@ function DrilldownPanel({
                   <li key={`${inv.documentId}-${inv.documentDate}`}>
                     <TraceBits
                       reference={inv.reference || inv.documentNo}
+                      billLine={inv.billLine}
                       dateLabel={inv.dateLabel || inv.documentDate.slice(0, 10)}
                       packingLabel={inv.packingLabel}
                       attachmentCount={inv.attachmentCount}
@@ -576,7 +588,7 @@ function DrilldownPanel({
         <ul className="text-muted-foreground">
           {drill.purchaseReturns.map((r) => (
             <li key={r.documentId}>
-              Purchase return · <TraceBits reference={r.reference} dateLabel={r.dateLabel} packingLabel={r.packingLabel} attachmentCount={r.attachmentCount} /> · {formatQty(r.quantity)}
+              Purchase return · <TraceBits reference={r.reference} billLine={r.billLine} dateLabel={r.dateLabel} packingLabel={r.packingLabel} attachmentCount={r.attachmentCount} /> · {formatQty(r.quantity)}
             </li>
           ))}
         </ul>
@@ -589,6 +601,7 @@ function DrilldownPanel({
               <li key={s.documentId}>
                 <TraceBits
                   reference={s.reference || s.documentNo}
+                  billLine={s.billLine}
                   dateLabel={s.dateLabel || s.documentDate.slice(0, 10)}
                   packingLabel={s.packingLabel}
                   attachmentCount={s.attachmentCount}
@@ -604,7 +617,7 @@ function DrilldownPanel({
         <ul className="text-muted-foreground">
           {drill.saleReturns.map((r) => (
             <li key={r.documentId}>
-              Sale return · <TraceBits reference={r.reference} dateLabel={r.dateLabel} packingLabel={r.packingLabel} attachmentCount={r.attachmentCount} /> · {formatQty(r.quantity)}
+              Sale return · <TraceBits reference={r.reference} billLine={r.billLine} dateLabel={r.dateLabel} packingLabel={r.packingLabel} attachmentCount={r.attachmentCount} /> · {formatQty(r.quantity)}
             </li>
           ))}
         </ul>

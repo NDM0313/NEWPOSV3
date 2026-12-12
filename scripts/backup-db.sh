@@ -41,7 +41,11 @@ else
   exit 1
 fi
 
-echo "[$(date -Iseconds)] Pruning backups older than $RETENTION_DAYS days"
-find "$BACKUP_DIR" -name 'db_daily_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
-find "$BACKUP_DIR" -name 'db_full_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
-echo "[$(date -Iseconds)] Backup and prune finished"
+if [ "${ERP_BACKUP_PRUNE_APPROVED:-}" = "YES" ]; then
+  echo "[$(date -Iseconds)] Pruning backups older than $RETENTION_DAYS days"
+  find "$BACKUP_DIR" -name 'db_daily_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
+  find "$BACKUP_DIR" -name 'db_full_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
+else
+  echo "[$(date -Iseconds)] Prune skipped. Set ERP_BACKUP_PRUNE_APPROVED=YES only after a retention approval."
+fi
+echo "[$(date -Iseconds)] Backup finished"

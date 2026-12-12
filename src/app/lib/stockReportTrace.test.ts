@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { stockReportDateLabel, stockReportPackingLabel, stockReportReference } from './stockReportTrace.ts';
+import { stockReportBillLine, stockReportDateLabel, stockReportPackingLabel, stockReportReference } from './stockReportTrace.ts';
 
 describe('stock report trace', () => {
   it('shows the bill reference beside the invoice number', () => {
+    assert.equal(stockReportBillLine('3926'), 'Bill: 3926');
+    assert.equal(stockReportBillLine('3925'), 'Bill: 3925');
     assert.equal(
       stockReportReference({ documentNo: 'SL-0028', customerBillRef: '3926' }),
       'SL-0028 · REF 3926',

@@ -92,6 +92,7 @@ export function StockReportDemoPage() {
         onEndDate={setEndDate}
         onRetry={() => undefined}
         stagingBanner="Staging fixture with synthetic quantities. This screen is not connected to production stock, sales, or journals."
+        searchDocuments={documents}
         onOpenLedger={() => undefined}
         loadDrilldown={async (line) => buildStockReportDrilldown(line, {
           companyId: COMPANY,

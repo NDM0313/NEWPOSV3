@@ -5,6 +5,11 @@
 import { readSaleBillRef } from '@/app/utils/saleBillRef';
 import { getEventDateKey, sliceDateOnly } from '@/app/utils/transactionEventDateTime';
 
+export function stockReportBillLine(customerBillRef?: string | null): string {
+  const bill = readSaleBillRef({ customer_bill_ref: customerBillRef });
+  return bill ? `Bill: ${bill}` : '';
+}
+
 export function stockReportReference(input: {
   documentNo?: string | null;
   customerBillRef?: string | null;

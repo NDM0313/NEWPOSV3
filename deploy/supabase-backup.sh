@@ -40,6 +40,11 @@ chmod 640 "$SCHEMA_FILE"
 echo "[$(date)] Done. Files:"
 ls -lh "$FULL_FILE" "$SCHEMA_FILE"
 
-# Retention: keep 7 days
-find "$BACKUP_DIR" -name "supabase_full_*.sql.gz" -mtime +7 -delete
-find "$BACKUP_DIR" -name "supabase_schema_*.sql.gz" -mtime +7 -delete
+# Retention stays off unless the owner approves a prune. Existing files are kept.
+if [ "${ERP_BACKUP_PRUNE_APPROVED:-}" = "YES" ]; then
+  find "$BACKUP_DIR" -name "supabase_full_*.sql.gz" -mtime +7 -delete
+  find "$BACKUP_DIR" -name "supabase_schema_*.sql.gz" -mtime +7 -delete
+  echo "[$(date)] Pruned files older than 7 days because ERP_BACKUP_PRUNE_APPROVED=YES"
+else
+  echo "[$(date)] Prune skipped. Set ERP_BACKUP_PRUNE_APPROVED=YES only after a retention approval."
+fi

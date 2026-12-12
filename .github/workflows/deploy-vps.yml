@@ -19,6 +19,12 @@ jobs:
     env:
       DEPLOY_BRANCH: ${{ github.ref_name }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require a checkpoint before migration or deploy-script changes
+        run: bash scripts/safety/check-release-checkpoint.sh "${{ github.event.before || 'origin/main' }}"
       - name: Prepare SSH key file
         id: sshkey
         run: |

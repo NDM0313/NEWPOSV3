@@ -9,7 +9,7 @@
  * classify movement types the same way as classifyStockReportMovement.
  */
 
-import { stockReportDateLabel, stockReportReference } from '@/app/lib/stockReportTrace';
+import { stockReportBillLine, stockReportDateLabel } from '@/app/lib/stockReportTrace';
 
 export const STOCK_REPORT_QTY_SCALE = 10000;
 
@@ -196,11 +196,11 @@ export type StockReportDrilldown = {
     supplierName: string;
     quantity: number;
     value: number;
-    invoices: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
+    invoices: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; billLine: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
   }>;
-  purchaseReturns: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
-  sales: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; revenue: number; status: string; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
-  saleReturns: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
+  purchaseReturns: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; billLine: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
+  sales: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; revenue: number; status: string; reference: string; billLine: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
+  saleReturns: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; billLine: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
   otherMovements: Array<{ movementType: string; quantity: number; createdAt: string; notes: string | null }>;
   runningNote: string;
 };
@@ -1255,7 +1255,8 @@ export function buildStockReportDrilldown(
       documentId: d.documentId,
       documentNo,
       documentDate: d.documentDate,
-      reference: stockReportReference({ documentNo, customerBillRef: d.customerBillRef }),
+      reference: d.documentNo || d.documentId,
+      billLine: stockReportBillLine(d.customerBillRef),
       dateLabel: stockReportDateLabel(d.documentDate, d.postedAt),
       packingLabel: d.packingLabel || '',
       attachmentCount: Number(d.attachmentCount) || 0,

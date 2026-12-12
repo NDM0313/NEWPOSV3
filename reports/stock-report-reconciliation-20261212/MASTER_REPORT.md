@@ -1,8 +1,22 @@
 # Stock report repair — 2026-12-12
 
-**Verdict: INVENTORY_CORE_RECONCILIATION_STAGING_PASS**
+**Verdict: INVENTORY_CORE_FULL_STAGING_BLOCKED**
 
-The stock report contract, the local auth checks, and the future posting path passed on the database `stock_report_staging`. Production is not approved. No production write, merge, or deploy is included.
+Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend SHA on record is `fdd3c17dae920b9947778f2e68ec508b78594905`.
+
+A full pass needs a real Supabase Auth and PostgREST staging that cannot see production, the ERP save sequence through that API, cross-screen checks, a verified production restore, and packing plus cache reconciliation on that staging. This environment has local Postgres only. It cannot start that auth stack without production infrastructure. The auth stand-in from the previous pass is not acceptance.
+
+What did run here, on isolated local databases:
+
+- Sale header and lines were committed in separate transactions. The header insert posted nothing. Completion then posted two lines of the same product (3.5 and 4.0) and skipped a null quantity instead of turning it into 1. A retry posted nothing more. Sum was −7.5.
+- The deferred header trigger is removed from `migrations/20261212190000_sale_final_stock_on_insert.sql`. The app calls `complete_sale_stock_posting` after the lines exist. That migration is not applied to production.
+- The three-item repair was rehearsed on `stock_report_repair_rehearsal` with synthetic rows using the confirmed ids. Preflight, backup (`sha256 ea237e59997f8a074c47770fa0e339327d0ee8e1781a9ba74a168daec10b7f99`), apply, repeat apply (0 new rows), verify (velvet 27004.57, TR 397.50), cache update to those ledger totals, rollback, and verify of the original 30988.67 and 733.50 all succeeded. The dump was restored into `stock_report_restore_rehearsal` and the restore checks passed. That dump is not a production backup and is not in git.
+- SL-0028 shipping is `pending`. The rehearsal did not invent packing. Production cache gaps remain: 0014 quantity is 279 below the pre-repair ledger, with boxes −1 and pieces −210; 0017-1 is 560 below, with boxes −2 and pieces −35. Cache repair stays a separate closed gate.
+- Safety docs, a sanitized checkpoint, prune gates on the existing backup scripts, and a deploy check that requires a checkpoint when migrations or deploy scripts change are in the repo. No scheduler was enabled. PITR is unknown.
+
+Production gates 1 through 5 stay closed. Backup activation is also not approved.
+
+The earlier local staging note below is kept as history. It is not this verdict.
 
 Phase 2 was run in production read-only at 2026-12-12 18:17:54 UTC (23:17 PKT). The capture is `prod_phase2_output.txt`. Phase 2b was run at 23:23 PKT. The capture is `prod_phase2b_output.txt`. Both sessions ended `ROLLBACK` with no errors.
 

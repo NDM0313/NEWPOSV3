@@ -565,7 +565,8 @@ describe('stock report lifecycle', () => {
       ],
     };
     const drill = buildStockReportDrilldown({ productId: 'p1', variationId: null }, input);
-    assert.equal(drill.sales[0].reference, 'SL-0037 · REF 3941');
+    assert.equal(drill.sales[0].reference, 'SL-0037');
+    assert.equal(drill.sales[0].billLine, 'Bill: 3941');
     assert.equal(drill.sales[0].dateLabel, '2026-12-06 (posted 2026-12-12)');
     assert.equal(drill.sales[0].packingLabel, '1 box · 11 pcs');
     assert.equal(drill.sales[0].quantity, 10);

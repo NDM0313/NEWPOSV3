@@ -148,6 +148,7 @@ export const StockReportPage = () => {
           </div>
         )}
         companyId={companyId}
+        searchDocuments={result?.drilldownInput?.documents}
         onOpenLedger={setLedger}
         loadDrilldown={async (line) => {
           if (!result?.drilldownInput) {

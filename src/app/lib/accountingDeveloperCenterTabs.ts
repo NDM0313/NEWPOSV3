@@ -13,6 +13,7 @@ export const DEVELOPER_CENTER_TAB_IDS = [
   'repair',
   'opening',
   'audit',
+  'safety',
 ] as const;
 
 export type DeveloperCenterTabId = (typeof DEVELOPER_CENTER_TAB_IDS)[number];
