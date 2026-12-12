@@ -44,6 +44,20 @@ bash /root/NEWPOSV3/deploy/ship-frontend.sh
 
 Not executed: the three-sale repair, the posting-fix migration, cache reconciliation, the `sale_returns` RLS bug (`users.id` compared with `auth.uid()`), company scoping on `sales_items` / `purchase_items` / `sale_return_items` / `product_variations`, attachment bucket scoping, backup hardening / encryption / storage files, firewall and SSH, and secret rotation.
 
+## Inventory core closure — prepared, not applied
+
+| Item | Status |
+|---|---|
+| Main sync of the deployed reporting frontend | READY_FOR_APPROVAL. Branch `sync/main-reporting` at `f7fba8630a71b0afa31ed46324e964fd8b9b82ec`, PR #38. Not merged. 32 unit tests passed. Image `erp-frontend:sync-reporting` built locally as `b923afd074fb`. |
+| Deploy guard | COMPLETE in that PR. A push to main today still runs `deploy.sh` because main's workflow has not changed. After PR #38 merges, a push only builds. Shipping needs `workflow_dispatch` with deploy on and confirmation `ship-reporting-frontend`, and the reporting reads must still be in the tree. |
+| Shared bill reference | READY_FOR_APPROVAL. Branch `cursor/shared-txn-refs-4711` at `5bc68f3b757f8b43865576ee771bfac478c7e9e2`, PR #39, based on the sync branch. Not merged and not deployed. |
+| `complete_sale_stock_posting` | READY_FOR_APPROVAL. `migrations/20261212210000_complete_sale_stock_posting_finish.sql`. Throwaway database `stock_posting_syntax` ran `01_posting_test.sql` and rolled back. Not applied to production. |
+| Three-item repair | READY_FOR_APPROVAL. `reports/stock-report-reconciliation-20261212/staging-run/04_three_item_apply.sql`. Not executed. Cache file is separate and later. |
+| RLS and attachment bucket scope | READY_FOR_APPROVAL. `08_rls_company_scope.sql` plus rollback. Not applied. |
+| Backup hardening, firewall, SSH, secret rotation | BLOCKED. Not in this change. |
+
+Run order for isolated staging: `reports/stock-report-reconciliation-20261212/staging-run/README.md`.
+
 Known issue, not changed: `sale_returns` row security compares `users.id` with `auth.uid()`, so many logins see no return documents. Return quantities on the report still come from `stock_movements`. DIN CHINA on the restored staging snapshot: Velvet 0014 ledger 30,988.67 (28 movements), TR 0003-3 ledger 733.50 (32 movements), 31 products, 198 stock movements, 130 sales, 5 purchases, 5 sale returns.
 
 The ship that ran was GitHub Actions **Deploy frontend** on `release/reporting-only` with deploy on. It built the image in Actions, loaded `erp-frontend:ci`, tagged the running container `erp-frontend:prev`, and recreated only `erp-frontend`. It did not run `deploy.sh` and it did not touch Supabase.
