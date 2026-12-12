@@ -36,6 +36,9 @@ services:
       start_period: 5s
 
   erp:
+    # GitHub Actions loads this tag (`docker load`) and recreates only this service.
+    # `deploy/deploy.sh` can still `compose build` it; frontend deploys pass --no-build.
+    image: erp-frontend:ci
     build:
       context: ..
       dockerfile: deploy/Dockerfile

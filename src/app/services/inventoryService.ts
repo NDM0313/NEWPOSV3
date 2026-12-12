@@ -707,6 +707,13 @@ export const inventoryService = {
     productId: string,
     branchId?: string | null
   ): Promise<Array<{ id: string; sku: string; name?: string; attributes: Record<string, unknown>; stock: number }>> {
+    const { data: owned } = await supabase
+      .from('products')
+      .select('id')
+      .eq('id', productId)
+      .eq('company_id', companyId)
+      .maybeSingle();
+    if (!owned) return [];
     const { data: variations, error: varError } = await supabase
       .from('product_variations')
       .select('id, product_id, sku, attributes')
@@ -1296,8 +1303,7 @@ export const inventoryService = {
     query = applyBranchStockMovementFilter(query, branchId);
     const { data: movements, error } = await query;
     if (error) {
-      console.warn('[INVENTORY SERVICE] getMovementAggregates error:', error.message);
-      return [];
+      throw new Error(error.message || 'Stock movement aggregates could not be loaded.');
     }
     if (!movements?.length) return [];
 
