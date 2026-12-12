@@ -43,7 +43,7 @@ The sale-final stock trigger is `AFTER UPDATE` only (`sale_final_stock_movement_
 | Main inspected and re-verified on 2026-12-12 | `078e496508c76cd64071a50321a018b52c4593ce` |
 | Previous deployed frontend SHA (2026-12-12 15:47 PKT) | `fdd3c17dae920b9947778f2e68ec508b78594905` |
 | App code inside that deploy | same as main `078e4965` plus deploy-script-only commits on `cursor/gha-frontend-deploy-d130` |
-| This candidate | `cursor/stock-report-repair-4711` (phase 2 output and follow-up script in this change) |
+| This candidate | `3495a876bc211f2de137f4c2436f0a3d15c6c7de` on `cursor/stock-report-repair-4711` |
 
 The live database was not reachable from this environment and no production credentials were used. Live column names below are inferred from `migrations/` and the app. The read-only script prints `information_schema.columns` first so a missing column is visible without a write.
 
