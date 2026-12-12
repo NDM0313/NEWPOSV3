@@ -11,7 +11,7 @@ The candidate report is implemented and checked on synthetic data. It is not rea
 | Main inspected and re-verified on 2026-12-12 | `078e496508c76cd64071a50321a018b52c4593ce` |
 | Previous deployed frontend SHA (2026-12-12 15:47 PKT) | `fdd3c17dae920b9947778f2e68ec508b78594905` |
 | App code inside that deploy | same as main `078e4965` plus deploy-script-only commits on `cursor/gha-frontend-deploy-d130` |
-| This candidate | branch `cursor/stock-report-repair-4711` (see the PR head SHA) |
+| This candidate | `ecd737f3e129956761381442e03d3b5791aa915c` on `cursor/stock-report-repair-4711` |
 
 The live database was not reachable from this environment and no production credentials were used. Live column names below are inferred from `migrations/` and the app. The read-only script prints `information_schema.columns` first so a missing column is visible without a write.
 
