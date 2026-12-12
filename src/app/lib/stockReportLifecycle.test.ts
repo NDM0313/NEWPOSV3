@@ -422,6 +422,41 @@ describe('stock report lifecycle', () => {
     assert.equal(parent?.closingStock, -10);
     assert.equal(parent?.variationLabel, 'Not assigned to a variation');
     assert.equal(multi.lines.reduce((s, l) => s + l.closingStock, 0), 0);
+
+    const three = buildStockReport({
+      companyId: COMPANY,
+      fromStart: true,
+      movements: [
+        mv({ productId: 'p1', variationId: 'v1', movementType: 'purchase', quantity: 100, createdAt: '2026-01-01T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: 'v2', movementType: 'purchase', quantity: 40, createdAt: '2026-01-01T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: 'v3', movementType: 'purchase', quantity: 10, createdAt: '2026-01-01T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: null, movementType: 'sale', quantity: -30, createdAt: '2026-01-02T00:00:00.000Z' }),
+      ],
+      products: [
+        product({ productId: 'p1', variationId: 'v1', sku: '0003-3', variationLabel: 'A' }),
+        product({ productId: 'p1', variationId: 'v2', sku: '0003-3B', variationLabel: 'B' }),
+        product({ productId: 'p1', variationId: 'v3', sku: '0003-3C', variationLabel: 'C' }),
+      ],
+    });
+    assert.equal(three.lines.find((l) => l.variationId === 'v1')?.closingStock, 100);
+    assert.equal(three.lines.find((l) => l.variationId == null)?.closingStock, -30);
+    assert.equal(three.lines.reduce((s, l) => s + l.closingStock, 0), 120);
+  });
+
+  it('ignores an opening_balance dated after the selected end', () => {
+    const result = buildStockReport({
+      companyId: COMPANY,
+      fromStart: false,
+      startDate: '2026-02-01',
+      endDate: '2026-02-28',
+      movements: [
+        mv({ movementType: 'purchase', referenceType: 'purchase', quantity: 80, createdAt: '2026-02-10T00:00:00.000Z' }),
+        mv({ movementType: 'opening_stock', referenceType: 'opening_balance', quantity: 5, createdAt: '2026-03-01T00:00:00.000Z' }),
+      ],
+      products: [product({ productId: 'p1', sku: 'FUTURE' })],
+    });
+    assert.equal(result.lines[0].closingStock, 80);
+    assert.equal(result.lines[0].excludedPreCutoverCount, 0);
   });
 
   it('does not clamp negative stock to zero', () => {

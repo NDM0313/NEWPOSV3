@@ -497,9 +497,10 @@ export function buildStockReport(input: BuildStockReportInput): StockReportBuild
   for (const m of movements) {
     if (scopeBranch && !m.branchId) continue;
     if (!inBranch(m.branchId, scopeBranch)) continue;
-    if (classifyStockReportMovement(m) !== 'opening') continue;
-    const key = cutoverKey(m.productId, m.variationId, m.branchId);
+    if (String(m.referenceType || '').toLowerCase().trim() !== 'opening_balance') continue;
     const at = parseInstant(m.createdAt);
+    if (rangeEnd != null && at >= rangeEnd) continue;
+    const key = cutoverKey(m.productId, m.variationId, m.branchId);
     const prev = cutoverAt.get(key);
     if (prev == null || at > prev) cutoverAt.set(key, at);
   }
@@ -1211,9 +1212,10 @@ export function buildStockReportDrilldown(
   for (const m of input.movements) {
     if (m.companyId !== input.companyId) continue;
     if (m.productId !== line.productId || !sameGrain(m.variationId)) continue;
-    if (classifyStockReportMovement(m) !== 'opening') continue;
-    const key = cutoverKey(m.productId, m.variationId, m.branchId);
+    if (String(m.referenceType || '').toLowerCase().trim() !== 'opening_balance') continue;
     const at = parseInstant(m.createdAt);
+    if (rangeEnd != null && at >= rangeEnd) continue;
+    const key = cutoverKey(m.productId, m.variationId, m.branchId);
     const prev = cutoverAt.get(key);
     if (prev == null || at > prev) cutoverAt.set(key, at);
   }

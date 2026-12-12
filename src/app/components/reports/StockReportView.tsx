@@ -53,7 +53,7 @@ const COLUMNS: Column[] = [
   { key: 'rentalIn', label: 'Rental Returned', align: 'right', defaultVisible: false },
   { key: 'purchaseValue', label: 'Purchase Value', align: 'right', defaultVisible: false },
   { key: 'actualSalesRevenue', label: 'Actual Sales Revenue', align: 'right', defaultVisible: false },
-  { key: 'actualCogs', label: 'Actual COGS', align: 'right', defaultVisible: false },
+  { key: 'actualCogs', label: 'Estimated COGS', align: 'right', defaultVisible: false },
   { key: 'grossProfit', label: 'Gross Profit', align: 'right', defaultVisible: false },
   { key: 'sellingPrice', label: 'Selling Price', align: 'right', defaultVisible: false },
   { key: 'potentialRetail', label: 'Potential Retail Value', align: 'right', defaultVisible: false },
@@ -218,7 +218,7 @@ export function StockReportView(props: StockReportViewProps) {
     { label: 'Remaining stock', value: unitBlock((u) => u.closing) },
     { label: 'Closing inventory cost', value: moneyText(money.closingInventoryCost, formatCurrency) },
     { label: 'Actual sales revenue', value: moneyText(money.actualSalesRevenue, formatCurrency) },
-    { label: 'Gross profit (verified COGS)', value: moneyText(money.grossProfit, formatCurrency) },
+    { label: 'Gross profit (estimated COGS)', value: moneyText(money.grossProfit, formatCurrency) },
     { label: 'Priced products', value: `${money.pricedCount} of ${money.productCount}` },
   ];
 
@@ -302,7 +302,7 @@ export function StockReportView(props: StockReportViewProps) {
         <Card title="Remaining stock" value={unitBlock((u) => u.closing)} />
         <Card title="Closing inventory cost" value={ready ? moneyText(money.closingInventoryCost, formatCurrency) : '—'} />
         <Card title="Actual sales revenue" value={ready ? moneyText(money.actualSalesRevenue, formatCurrency) : '—'} />
-        <Card title="Gross profit (verified COGS)" value={ready ? moneyText(money.grossProfit, formatCurrency) : '—'} />
+        <Card title="Gross profit (estimated COGS)" value={ready ? moneyText(money.grossProfit, formatCurrency) : '—'} />
         <Card title="Priced products" value={ready ? `${money.pricedCount} of ${money.productCount}` : '—'} />
       </div>
       {ready && mixedUnits ? (

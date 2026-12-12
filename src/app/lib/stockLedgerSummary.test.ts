@@ -48,4 +48,13 @@ describe('stockLedgerSummary — rentals', () => {
     assert.equal(fullHistory.currentlyOutOnRent, 1);
     assert.notEqual(periodOnly.currentlyOutOnRent, fullHistory.currentlyOutOnRent);
   });
+
+  it('does not add a positive sale-typed quantity on top of outward sales', () => {
+    const s = summarizeStockMovements([
+      { movement_type: 'sale', quantity: -100 },
+      { movement_type: 'sale', quantity: 10 },
+    ]);
+    assert.equal(s.totalSold, 90);
+    assert.equal(s.currentBalance, -90);
+  });
 });

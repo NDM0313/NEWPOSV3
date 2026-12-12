@@ -1,8 +1,10 @@
 # Stock report repair — 2026-12-12
 
-**Verdict: STOCK_REPORT_READY_FOR_PRODUCTION**
+**Verdict: BLOCKED** (`INVENTORY_CORE_RECONCILIATION_STAGING_PASS` was not reached)
 
-The second read-only run (commit `b2d636f8`, 2026-12-12 17:28 UTC / 22:28 PKT) completed every section and ended with `ROLLBACK`. The candidate closing stock matches the full signed ledger for all 12 DIN CHINA SKUs. The six overstated deployed rows are a report bug, and that bug is fixed in this branch. What remains is data, and the screen flags it. This verdict does not merge or deploy the branch, and it does not approve the cache repair.
+The stock-report quantity fix stays in this branch and is not merged or deployed. The 2026-12-12 owner review holds the release. Cross-surface inventory, real JWT authorization, business-date versus posted-date, packing, and the SKU 0014 invoices SL-0028 (1,725.60) and SL-0031 (2,258.50) are not closed. 1,725.60 + 2,258.50 = 3,984.10, which is the net document-versus-movement gap on 0014, and 2,258.50 is the cancelled sale document quantity already in the extract. Those invoices were not confirmed by UUID, status, or posting history here, so no movement was inserted.
+
+SKU 0003-3's parent product has more than the one variation whose SKU is 0003-3. The cache of 733.50 must not be compared with that one variation's 2,081.05, and parent sales must not be folded onto that variation alone. The report folds parent movements only when the loaded catalog has exactly one variation.
 
 ## Versions
 

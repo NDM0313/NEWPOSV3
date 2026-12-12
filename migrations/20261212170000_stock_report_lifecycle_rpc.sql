@@ -120,13 +120,25 @@ BEGIN
     RAISE EXCEPTION 'STOCK_REPORT_COMPANY_REQUIRED';
   END IF;
 
-  -- Vanilla Postgres used for staging fixtures has no auth schema.
-  IF to_regprocedure('auth.uid()') IS NULL THEN
+  -- Local fixture databases have no auth schema. API roles must never take that path.
+  IF current_user IN ('anon', 'authenticated', 'authenticator') THEN
+    IF to_regprocedure('auth.uid()') IS NULL OR to_regprocedure('public.get_user_company_id()') IS NULL THEN
+      RAISE EXCEPTION 'STOCK_REPORT_AUTH_COMPANY_REQUIRED';
+    END IF;
+  ELSIF to_regprocedure('auth.uid()') IS NULL THEN
     RETURN;
   END IF;
 
-  EXECUTE 'SELECT auth.uid()' INTO v_uid;
-  IF v_uid IS NULL AND COALESCE(current_setting('request.jwt.claim.sub', true), '') = '' THEN
+  IF to_regprocedure('auth.uid()') IS NOT NULL THEN
+    EXECUTE 'SELECT auth.uid()' INTO v_uid;
+  END IF;
+  IF v_uid IS NULL AND (
+    COALESCE(current_setting('request.jwt.claim.sub', true), '') <> ''
+    OR current_user IN ('anon', 'authenticated', 'authenticator')
+  ) THEN
+    RAISE EXCEPTION 'STOCK_REPORT_AUTH_COMPANY_REQUIRED';
+  END IF;
+  IF v_uid IS NULL THEN
     RETURN;
   END IF;
 
@@ -276,7 +288,8 @@ BEGIN
   cutover AS (
     SELECT c.product_id, c.variation_id, c.branch_id, MAX(c.created_at) AS cutover_at
     FROM classified c
-    WHERE c.bucket = 'opening'
+    WHERE lower(btrim(COALESCE(c.reference_type, ''))) = 'opening_balance'
+      AND (v_end IS NULL OR c.created_at < v_end)
     GROUP BY c.product_id, c.variation_id, c.branch_id
   ),
   marked AS (
@@ -529,6 +542,7 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     GRANT EXECUTE ON FUNCTION public.stock_report_movement_bucket(text, text, numeric) TO authenticated;
+    GRANT EXECUTE ON FUNCTION public._stock_report_assert_access(uuid, uuid) TO authenticated;
     GRANT EXECUTE ON FUNCTION public.get_stock_report_lifecycle(uuid, uuid, boolean, date, date, uuid, uuid, uuid, integer, integer) TO authenticated;
   END IF;
 END $$;
