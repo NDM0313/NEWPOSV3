@@ -4,7 +4,7 @@
 - Date/time: 2026-12-12
 - Repo: NDM0313/NEWPOSV3
 - Branch: cursor/stock-report-repair-4711
-- Git SHA: recorded in MASTER_REPORT after this commit
+- Git SHA: 7f515477401da22c25ed8100d90863fd6768eb3f
 - Production deployment SHA: fdd3c17dae920b9947778f2e68ec508b78594905
 - Candidate SHA: this branch, not deployed
 - DB environment: production identity not read from this environment. Local rehearsal database name: stock_report_repair_rehearsal
