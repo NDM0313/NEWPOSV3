@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
 # ERP Database Backup Script
+# Not the live dinserver job. That job is /home/ndm313/m70q/scripts/daily_backup.sh at 03:00.
+# Do not add this file to cron.
 # - Daily: incremental/nightly dump
 # - Weekly: full dump (same command, different name; run from cron with WEEKLY=1)
 # - Retention: keep last 30 days of backups

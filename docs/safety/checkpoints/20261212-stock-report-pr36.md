@@ -7,14 +7,15 @@
 - Git SHA: 7f515477401da22c25ed8100d90863fd6768eb3f
 - Production deployment SHA: fdd3c17dae920b9947778f2e68ec508b78594905
 - Candidate SHA: this branch, not deployed
-- DB environment: production identity not read from this environment. Local rehearsal database name: stock_report_repair_rehearsal
-- Applied migration versions on production: unknown from this environment. Local staging has the stock-report RPC and the posting function only on databases created here.
-- Schema fingerprint: unknown for production
-- Backup location / checksum / size: no production dump was taken or uploaded. Rehearsal dump checksum is printed by the rehearsal script and is not stored in git.
-- Restore verification: VERIFIED for the synthetic rehearsal only. Production restore is not verified.
-- App config version: unknown
-- Storage backup refs: unknown. Attachments are not in the database dump.
+- DB environment: dinserver `supabase-db`, Postgres 17.6, compose `/home/ndm313/m70q/supabase/docker`. `postgres` database 334 MB. Local rehearsal name remains `stock_report_repair_rehearsal` and is not this server.
+- Applied migration versions on production: not read. Schema fingerprint: not taken.
+- Backup location / checksum / size: Bunny remote `bunny-backups`, file `erp_backup_20261212_030001.tar.gz`, 1.8 GB, produced by `/home/ndm313/m70q/scripts/daily_backup.sh`. Checksum was not in the audit. Local copy is deleted after FTP upload. `backup.log` success daily since 2025-10-09.
+- Restore verification: not verified. No restore test of that archive was found. The synthetic rehearsal restore does not count.
+- App config version: env files are packed inside the archive. Values are not copied here.
+- Storage backup refs: daily archive does not include `/home/ndm313/m70q/supabase/docker/volumes/storage` (7.7 GB, 13,383 objects). Last storage tarballs: 2025-10-09 (2.4 GB) and 2025-11-21 `erp_critical_media_buckets` (373 MB).
 - Affected modules: stock report, sale stock posting, safety docs
 - Rollback: frontend SHA above; posting function is not on production; three-item repair has 05_rollback.sql and was not applied to production
 - Approval: not approved for any production gate
-- PITR: unknown
+- PITR: not available. `archive_mode` off, no `archive_command`, `wal_level=logical`, 0 replication slots. RPO about 24 hours.
+- Bunny retention in force: 7 daily / 4 weekly / 3 monthly. Not changed.
+- Staging stack `/home/ndm313/m70q/stacks/erp-db` is not isolated from production.

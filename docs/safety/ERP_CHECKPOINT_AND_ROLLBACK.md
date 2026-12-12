@@ -6,7 +6,9 @@ Every release or repair that can change production needs a checkpoint manifest u
 
 Checkpoint id, date/time, repo and branch, git SHA, production deployment SHA, candidate SHA, database environment identity, applied migration versions, schema fingerprint, backup location with checksum and size, restore verification status, app config version, storage backup refs, affected modules, rollback procedure, approval status.
 
-Unknowns stay written as `unknown`. Do not invent a checksum.
+Do not invent a checksum. The 2026-12-13 dinserver audit did not include one for `erp_backup_20261212_030001.tar.gz`.
+
+The live backup is `/home/ndm313/m70q/scripts/daily_backup.sh` at 03:00. Rollback of the database uses that archive only after a restore drill has passed. PITR is not available, so a rollback cannot land between the 03:00 runs. The `erp-db` stack is not an isolated restore target.
 
 ## Rollback by layer
 

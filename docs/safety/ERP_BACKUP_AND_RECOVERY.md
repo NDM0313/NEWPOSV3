@@ -1,29 +1,45 @@
 # ERP backup and recovery
 
-## Scripts to reuse
+The production backup is one crontab job. Do not add another.
 
-| Script | Role |
-|---|---|
-| `deploy/supabase-backup.sh` | Container `pg_dump` on the VPS. Prune is off unless `ERP_BACKUP_PRUNE_APPROVED=YES`. |
-| `scripts/backup-db.sh` | Host `pg_dump`. Same prune gate. |
-| `scripts/safety/backup-database.sh` | Calls the host dump, writes sha256 and size, refuses to prune, refuses database name `postgres` unless `ERP_BACKUP_ALLOW_PRIMARY=YES`. |
-| `scripts/safety/restore-isolated.sh` | Restores one dump into a new database whose name ends in `_rehearsal`. Refuses `postgres` and `stock_report_staging`. |
-| `scripts/safety/verify-restore.sh` | Runs after a restore. Checks schemas, a function, a trigger, company-scoped counts, and that trial-balance debits equal credits when the `journal_entry_lines` table exists. |
+| Piece | Where | Status |
+|---|---|---|
+| Live script | `/home/ndm313/m70q/scripts/daily_backup.sh` | Runs daily at 03:00 as ndm313. This is the system to extend. |
+| Live archive | `erp_backup_YYYYMMDD_HHMMSS.tar.gz` on rclone remote `bunny-backups` | Newest at the 2026-12-13 00:08 PKT audit: `erp_backup_20261212_030001.tar.gz`, 1.8 GB. Local copy is deleted after upload. |
+| Log | `backup.log` next to that script | Success each day since 2025-10-09. |
+| Repo helpers | `deploy/supabase-backup.sh`, `scripts/backup-db.sh` | Not the live cron. Do not schedule them. |
+| `scripts/safety/backup-database.sh` | Refusal stub | Refuses to dump. Points at `daily_backup.sh`. |
 
-Do not run these against production from a cloud agent. Restore of a real production backup happens on the owner's server, under a separate approval.
+`scripts/safety/restore-isolated.sh` and `verify-restore.sh` are for a local synthetic dump only. They are not a production restore.
 
-## What a dump covers
+## What a successful 03:00 run proves
 
-`pg_dump` of one database covers schemas, tables, functions, triggers, and sequences when it is a full dump without `--schema-only`. The existing scripts pass `--no-acl`, so grants are not in those files. Roles live in the cluster, not in one database dump. `scripts/safety/backup-database.sh` can also write `pg_dumpall --globals-only` when `ERP_BACKUP_GLOBALS=YES`. That file contains role names. Treat it as a secret and do not commit it.
+The log line proves `pg_dump -Fc` of `supabase-db`, `evolution`, `chatwoot`, and `erp_core` finished and the tar was uploaded. It does not prove:
 
-Supabase Storage objects are files outside the database. Recovery needs a copy of the storage volume as well as the dump. The volume path and size were not measured here. The owner's server audit is the source for that path. `scripts/safety/storage-backup-checklist.sh` only prints the checks. It does not archive the volume.
+- the archive can be restored
+- roles and ACLs are inside it (`pg_dumpall --roles-only` was not seen)
+- Supabase Storage files are inside it (they are not)
+- the env files in the tar are safe to copy (they contain secrets; transport is FTP; no encryption step was seen)
 
-## Verification
-
-A backup is `VERIFIED` only after `restore-isolated.sh` and `verify-restore.sh` both exit 0 on an isolated database. Record the dump sha256, byte size, target database name, and the time of that restore in a checkpoint manifest. A successful `pg_dump` alone is `DUMPED`, not `VERIFIED`.
-
-This environment verified that procedure on a synthetic rehearsal database, not on a production dump. See the checkpoint manifest.
+Checksum of `erp_backup_20261212_030001.tar.gz` was not in the audit. Do not invent one.
 
 ## PITR
 
-Unknown. No tested WAL restore exists in this repo. Do not document PITR as available.
+Not available. `archive_mode` off, no `archive_command`, `wal_level=logical`, 0 replication slots, no WAL-G, pgBackRest, or barman. Recovery point is about 24 hours.
+
+## Storage
+
+Files: `/home/ndm313/m70q/supabase/docker/volumes/storage` (7.7 GB, 13,383 objects). Database `storage.objects` is 34 MB of metadata, not the files. The daily tar does not include the files. Last file archives found were 2025-10-09 (2.4 GB) and 2025-11-21 (`erp_critical_media_buckets`, 373 MB).
+
+## Proposed extensions (not enabled)
+
+Exact steps are in `docs/safety/DINESERVER_BACKUP_RUNBOOK.md` and `scripts/safety/propose-daily-backup-extensions.sh`. That script prints the append-only block for `daily_backup.sh` and refuses `--install`. It does not edit crontab, rclone, or the live script.
+
+The four approvals still open:
+
+1. Restore the newest Bunny archive into a throwaway Postgres 17.6 container on dinserver. Do not use the `erp-db` stack.
+2. Add `pg_dumpall --roles-only` and the ERP-critical storage buckets to the existing script, before rclone, still one cron.
+3. Encrypt the tar before FTP upload. The key stays out of the archive.
+4. Change Bunny retention only after the owner accepts 14 daily / 8 weekly / 6 monthly. Live retention stays 7 / 4 / 3.
+
+Disk has 67 GB free and the volume group has no free extents. Critical buckets are about 373 MB in the November tarball, so they fit. Do not add `raw-studio-assets` (metadata 9.6 GB) in the same change.

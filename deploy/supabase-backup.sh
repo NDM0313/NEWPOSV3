@@ -1,4 +1,6 @@
 #!/bin/bash
+# Not the live dinserver backup. The ndm313 crontab runs
+# /home/ndm313/m70q/scripts/daily_backup.sh at 03:00. Do not schedule this file.
 # Production-safe Supabase Postgres backup
 # Runs via docker exec - no public port. UFW: 5432 never exposed.
 # Output: /opt/erp/supabase/backups/

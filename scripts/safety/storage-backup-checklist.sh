@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Read-only checklist. Prints commands. Does not archive storage or contact production.
+# Prints the 2026-12-13 audit facts. Does not archive storage or contact Bunny.
 set -euo pipefail
 cat <<'EOF'
-Supabase Storage is not inside pg_dump.
-On the owner server, under a separate approval, record:
-- docker volume or bind mount that holds storage objects
-- du -sh of that path
-- a checksum of the archive after it is copied to the backup disk
-- confirmation the archive is not the live volume
-Do not delete objects. Do not restart containers.
-PITR/WAL: record archive_mode, archive_command, and the newest WAL file time.
-If those are empty, PITR is not available. Do not write that it is.
+Live backup: /home/ndm313/m70q/scripts/daily_backup.sh at 03:00.
+Newest DB archive: erp_backup_20261212_030001.tar.gz, 1.8 GB, rclone bunny-backups, local copy deleted after upload.
+That archive does not include storage files.
+
+Storage path: /home/ndm313/m70q/supabase/docker/volumes/storage
+On disk: 7.7 GB, 13,383 objects. STORAGE_BACKEND=file.
+Last storage tarballs: 2025-10-09 (2.4 GB), 2025-11-21 erp_critical_media_buckets (373 MB).
+
+PITR: not available. archive_mode off, no archive_command, wal_level logical, 0 slots.
+
+Do not tar the live volume from this script.
+Do not use /home/ndm313/m70q/stacks/erp-db as a restore target.
 EOF
