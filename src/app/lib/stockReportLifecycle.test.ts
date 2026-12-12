@@ -382,6 +382,48 @@ describe('stock report lifecycle', () => {
     assert.equal(unknown.lines[0].closingStock < 0 ? 'clamped' : 'signed', 'signed');
   });
 
+  it('includes unassigned sales once on a single variation and does not copy them onto every variation', () => {
+    const single = buildStockReport({
+      companyId: COMPANY,
+      fromStart: true,
+      movements: [
+        mv({ productId: 'p1', variationId: 'v1', movementType: 'purchase', quantity: 100, createdAt: '2026-01-01T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: 'v1', movementType: 'sale', quantity: -20, createdAt: '2026-01-02T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: null, movementType: 'SALE', quantity: -30, createdAt: '2026-01-03T00:00:00.000Z' }),
+      ],
+      products: [product({ productId: 'p1', variationId: 'v1', sku: '0014', variationLabel: 'Velvet', cachedBalance: 50 })],
+      documents: [],
+    });
+    assert.equal(single.lines.length, 1);
+    assert.equal(single.lines[0].variationId, 'v1');
+    assert.equal(single.lines[0].closingStock, 50);
+    assert.equal(single.lines[0].grossSold, 50);
+    assert.match(single.lines[0].integrityStatus, /sales_without_variation/);
+    assert.equal(single.lines[0].integrityStatus.includes('cached_balance_mismatch'), false);
+
+    const multi = buildStockReport({
+      companyId: COMPANY,
+      fromStart: true,
+      movements: [
+        mv({ productId: 'p1', variationId: 'v1', movementType: 'purchase', quantity: 5, createdAt: '2026-01-01T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: 'v2', movementType: 'purchase', quantity: 5, createdAt: '2026-01-01T00:00:00.000Z' }),
+        mv({ productId: 'p1', variationId: null, movementType: 'SALE', quantity: -10, createdAt: '2026-01-02T00:00:00.000Z' }),
+      ],
+      products: [
+        product({ productId: 'p1', variationId: 'v1', sku: 'M-1', variationLabel: 'Red' }),
+        product({ productId: 'p1', variationId: 'v2', sku: 'M-2', variationLabel: 'Blue' }),
+      ],
+    });
+    const red = multi.lines.find((l) => l.variationId === 'v1');
+    const blue = multi.lines.find((l) => l.variationId === 'v2');
+    const parent = multi.lines.find((l) => l.variationId == null);
+    assert.equal(red?.closingStock, 5);
+    assert.equal(blue?.closingStock, 5);
+    assert.equal(parent?.closingStock, -10);
+    assert.equal(parent?.variationLabel, 'Not assigned to a variation');
+    assert.equal(multi.lines.reduce((s, l) => s + l.closingStock, 0), 0);
+  });
+
   it('does not clamp negative stock to zero', () => {
     const result = buildStockReport({
       companyId: COMPANY,

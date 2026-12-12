@@ -788,11 +788,6 @@ export function buildStockReport(input: BuildStockReportInput): StockReportBuild
       statuses.push('sale_document_mismatch');
       details.push(`Final sale documents ${saleDocumentQty} vs sale movements ${saleComparable}.`);
     }
-    const compareCache = fromStart && !input.endDate && product?.cachedBalance != null;
-    if (compareCache && Math.abs(Number(product?.cachedBalance) - w.liveClosing) > 0.0001) {
-      statuses.push('cached_balance_mismatch');
-      details.push(`inventory_balance ${product?.cachedBalance} vs movement closing ${w.liveClosing}.`);
-    }
     if (!documentsProvided) {
       details.push('Sales revenue is unavailable until finalized sale documents are loaded.');
     }
@@ -877,7 +872,7 @@ export function buildStockReport(input: BuildStockReportInput): StockReportBuild
   if (input.categoryId) lines = lines.filter((l) => l.categoryId === input.categoryId);
   if (input.productId) lines = lines.filter((l) => l.productId === input.productId);
 
-  lines.sort((a, b) => a.sku.localeCompare(b.sku) || a.variationLabel.localeCompare(b.variationLabel) || a.productId.localeCompare(b.productId));
+  lines = finalizeStockReportLines(lines);
 
   return {
     lines,
@@ -886,6 +881,152 @@ export function buildStockReport(input: BuildStockReportInput): StockReportBuild
     excludedPreCutoverCount,
     documentsProvided,
   };
+}
+
+function sumNullable(a: number | null, b: number | null): number | null {
+  if (a == null && b == null) return null;
+  return roundStockReportMoney((a || 0) + (b || 0));
+}
+
+function withIntegrity(line: StockReportLine, flag: string, detail: string): StockReportLine {
+  const statuses = new Set(
+    (line.integrityStatus === 'ok' ? [] : line.integrityStatus.split(','))
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  statuses.add(flag);
+  return {
+    ...line,
+    integrityStatus: [...statuses].join(','),
+    integrityDetail: [line.integrityDetail, detail].filter(Boolean).join(' '),
+  };
+}
+
+function mergeUnassignedIntoVariation(target: StockReportLine, extra: StockReportLine): StockReportLine {
+  const closing = roundStockReportQty(target.closingStock + extra.closingStock);
+  const netSold = roundStockReportQty(target.netSold + extra.netSold);
+  const cost = target.approvedUnitCost;
+  const closingValue = cost == null ? null : roundStockReportMoney(closing * cost);
+  const potentialRetail = target.priceSet && target.sellingPrice != null
+    ? roundStockReportMoney(closing * Number(target.sellingPrice))
+    : null;
+  const potentialProfit = potentialRetail != null && closingValue != null
+    ? roundStockReportMoney(potentialRetail - closingValue)
+    : null;
+  const actualSalesRevenue = sumNullable(target.actualSalesRevenue, extra.actualSalesRevenue);
+  const actualCogs = cost == null ? null : roundStockReportMoney(netSold * cost);
+  const salesMissingVariation = extra.grossSold !== 0 || extra.saleReturns !== 0 || extra.saleCancellations !== 0;
+  let line: StockReportLine = {
+    ...target,
+    openingStock: roundStockReportQty(target.openingStock + extra.openingStock),
+    totalPurchased: roundStockReportQty(target.totalPurchased + extra.totalPurchased),
+    totalPurchasedAllSuppliers: roundStockReportQty(target.totalPurchasedAllSuppliers + extra.totalPurchasedAllSuppliers),
+    purchaseReturns: roundStockReportQty(target.purchaseReturns + extra.purchaseReturns),
+    purchaseCancellations: roundStockReportQty(target.purchaseCancellations + extra.purchaseCancellations),
+    netPurchased: roundStockReportQty(target.netPurchased + extra.netPurchased),
+    grossSold: roundStockReportQty(target.grossSold + extra.grossSold),
+    saleReturns: roundStockReportQty(target.saleReturns + extra.saleReturns),
+    saleCancellations: roundStockReportQty(target.saleCancellations + extra.saleCancellations),
+    netSold,
+    netReturns: roundStockReportQty(target.netReturns + extra.netReturns),
+    transfersIn: roundStockReportQty(target.transfersIn + extra.transfersIn),
+    transfersOut: roundStockReportQty(target.transfersOut + extra.transfersOut),
+    adjustmentIn: roundStockReportQty(target.adjustmentIn + extra.adjustmentIn),
+    adjustmentOut: roundStockReportQty(target.adjustmentOut + extra.adjustmentOut),
+    productionIn: roundStockReportQty(target.productionIn + extra.productionIn),
+    productionOut: roundStockReportQty(target.productionOut + extra.productionOut),
+    rentalOut: roundStockReportQty(target.rentalOut + extra.rentalOut),
+    rentalIn: roundStockReportQty(target.rentalIn + extra.rentalIn),
+    otherSigned: roundStockReportQty(target.otherSigned + extra.otherSigned),
+    openingInPeriod: roundStockReportQty(target.openingInPeriod + extra.openingInPeriod),
+    closingStock: closing,
+    liveClosing: roundStockReportQty(target.liveClosing + extra.liveClosing),
+    closingValue,
+    potentialRetail,
+    potentialProfit,
+    purchaseDocumentQty: sumNullable(target.purchaseDocumentQty, extra.purchaseDocumentQty),
+    purchaseValue: sumNullable(target.purchaseValue, extra.purchaseValue),
+    saleDocumentQty: sumNullable(target.saleDocumentQty, extra.saleDocumentQty),
+    actualSalesRevenue,
+    actualCogs,
+    grossProfit: actualSalesRevenue == null || actualCogs == null ? null : roundStockReportMoney(actualSalesRevenue - actualCogs),
+    movementCount: target.movementCount + extra.movementCount,
+    excludedPreCutoverCount: target.excludedPreCutoverCount + extra.excludedPreCutoverCount,
+    unknownMovementTypes: [...new Set([...target.unknownMovementTypes, ...extra.unknownMovementTypes])],
+    cachedBalance: target.cachedBalance ?? extra.cachedBalance,
+    lifecycleBalanced: target.lifecycleBalanced && extra.lifecycleBalanced,
+  };
+  if (salesMissingVariation) {
+    line = withIntegrity(
+      line,
+      'sales_without_variation',
+      `${extra.grossSold} sold on movements with no variation. This product has one variation, so those sales are included once here and are not added to any other row.`,
+    );
+  } else if (extra.movementCount > 0 || extra.closingStock !== 0) {
+    line = withIntegrity(
+      line,
+      'movements_without_variation',
+      `${extra.movementCount} movement(s) with no variation (${extra.closingStock}) are included once on this only variation.`,
+    );
+  }
+  return line;
+}
+
+/**
+ * Parent-level movements (variation_id null) are not copied onto every variation.
+ * A product with exactly one variation includes them once on that row and flags the sales.
+ * A product with several variations keeps an "Not assigned to a variation" row.
+ */
+export function finalizeStockReportLines(lines: StockReportLine[]): StockReportLine[] {
+  const groups = new Map<string, StockReportLine[]>();
+  for (const line of lines) {
+    const list = groups.get(line.productId) || [];
+    list.push(line);
+    groups.set(line.productId, list);
+  }
+  const merged: StockReportLine[] = [];
+  for (const group of groups.values()) {
+    const variations = group.filter((line) => line.variationId);
+    const unassigned = group.find((line) => !line.variationId);
+    const unassignedHasActivity = !!unassigned && (unassigned.movementCount > 0 || unassigned.closingStock !== 0 || unassigned.grossSold !== 0);
+    if (variations.length === 1 && unassigned && unassignedHasActivity) {
+      merged.push(mergeUnassignedIntoVariation(variations[0], unassigned));
+      continue;
+    }
+    if (variations.length > 1 && unassigned && unassignedHasActivity) {
+      merged.push(withIntegrity(
+        { ...unassigned, variationLabel: 'Not assigned to a variation' },
+        'sales_without_variation',
+        'These movements have no variation. They are not copied onto variation rows. Product remaining stock is this row plus the variation rows.',
+      ));
+      for (const variation of variations) {
+        merged.push(withIntegrity(
+          variation,
+          'sales_without_variation',
+          'This variation row excludes movements posted without a variation. Do not read it as the whole product.',
+        ));
+      }
+      continue;
+    }
+    merged.push(...group);
+  }
+
+  const ledgerByProduct = new Map<string, { cache: number | null; ledger: number }>();
+  for (const line of merged) {
+    const cur = ledgerByProduct.get(line.productId) || { cache: null, ledger: 0 };
+    if (line.cachedBalance != null) cur.cache = Number(line.cachedBalance);
+    cur.ledger = roundStockReportQty(cur.ledger + line.liveClosing);
+    ledgerByProduct.set(line.productId, cur);
+  }
+  return merged.map((line) => {
+    const totals = ledgerByProduct.get(line.productId);
+    if (!totals || totals.cache == null || Math.abs(totals.cache - totals.ledger) <= 0.0001) return line;
+    return withIntegrity(
+      line,
+      'cached_balance_mismatch',
+      `inventory_balance ${totals.cache} differs from the signed movement total ${totals.ledger}. The report uses the movement total.`,
+    );
+  });
 }
 
 function accumulateWac(w: Working, bucket: StockReportBucket, qty: number, unitCost: number | null | undefined) {
@@ -1048,14 +1189,28 @@ export function buildStockReportDrilldown(
   const fromStart = input.fromStart || !input.startDate;
   const rangeStart = !fromStart && input.startDate ? startMs(input.startDate) : null;
   const rangeEnd = input.endDate ? endExclusiveMs(input.endDate) : null;
+  const variationIds = new Set<string>();
+  for (const movement of input.movements) {
+    if (movement.companyId === input.companyId && movement.productId === line.productId && movement.variationId) {
+      variationIds.add(movement.variationId);
+    }
+  }
+  for (const product of input.products) {
+    if (product.companyId === input.companyId && product.productId === line.productId && product.variationId) {
+      variationIds.add(product.variationId);
+    }
+  }
+  const foldUnassigned = !!line.variationId && variationIds.size === 1 && variationIds.has(line.variationId);
+  const sameGrain = (variationId?: string | null) =>
+    (variationId || null) === (line.variationId || null) || (foldUnassigned && !variationId);
   const documents = (input.documents || []).filter(
-    (d) => d.companyId === input.companyId && d.productId === line.productId && (d.variationId || null) === (line.variationId || null),
+    (d) => d.companyId === input.companyId && d.productId === line.productId && sameGrain(d.variationId),
   );
 
   const cutoverAt = new Map<string, number>();
   for (const m of input.movements) {
     if (m.companyId !== input.companyId) continue;
-    if (m.productId !== line.productId || (m.variationId || null) !== (line.variationId || null)) continue;
+    if (m.productId !== line.productId || !sameGrain(m.variationId)) continue;
     if (classifyStockReportMovement(m) !== 'opening') continue;
     const key = cutoverKey(m.productId, m.variationId, m.branchId);
     const at = parseInstant(m.createdAt);
@@ -1117,7 +1272,7 @@ export function buildStockReportDrilldown(
   }
 
   const otherMovements = input.movements
-    .filter((m) => m.companyId === input.companyId && m.productId === line.productId && (m.variationId || null) === (line.variationId || null))
+    .filter((m) => m.companyId === input.companyId && m.productId === line.productId && sameGrain(m.variationId))
     .filter((m) => !scopeBranch || (m.branchId || null) === scopeBranch)
     .filter((m) => {
       const bucket = classifyStockReportMovement(m);
@@ -1136,7 +1291,8 @@ export function buildStockReportDrilldown(
     sales,
     saleReturns,
     otherMovements,
-    runningNote:
-      'Running stock is the signed movement ledger for this product. Supplier invoices explain purchases only. Remaining stock is not split by supplier because lot tracking is not available.',
+    runningNote: foldUnassigned
+      ? 'Sales posted without a variation are listed with this only variation. They are included once and are not a second stock balance. Remaining stock is not split by supplier.'
+      : 'Running stock is the signed movement ledger for this product. Supplier invoices explain purchases only. Remaining stock is not split by supplier because lot tracking is not available.',
   };
 }

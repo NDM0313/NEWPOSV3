@@ -1,6 +1,8 @@
 -- DIN ERP stock report reconciliation
 -- READ ONLY. Do not remove the transaction, and do not add INSERT, UPDATE, DELETE,
--- DDL, or temp tables. Run with psql or any client that returns every result set.
+-- DDL, or temp tables. The transaction ends with ROLLBACK.
+-- purchases.status and sales.status are enums: this script casts them with status::text.
+-- Run with psql or any client that returns every result set.
 -- If a later statement fails (missing table or column), keep the result sets already
 -- returned and send the SQLSTATE with them. Do not patch this script into a write.
 --
@@ -458,6 +460,148 @@ ORDER BY sku_key;
 -- is the candidate report's own internal tie-out (report = ledger = expected once
 -- pre-opening rows are excluded).
 
+-- 9b. What the CURRENT deployed Stock Report shows, versus the full ledger.
+-- The deployed page emits one row per variation and uses only that variation's movements.
+-- Sales posted with variation_id NULL are omitted from that row, so variation stock is overstated
+-- and variation "total sold" is incomplete. A product with no variation uses the parent sum.
+-- There is no opening cutover in DIN CHINA (0 opening movements). Combined qty is the full signed sum.
+WITH targets(sku_key) AS (
+  VALUES
+    ('0008'), ('0007'), ('0004'), ('0011'), ('PRD-0001'), ('0010'),
+    ('0005'), ('0009'), ('0017-1'), ('0012'), ('0003-3'), ('0014')
+),
+china AS (
+  SELECT id FROM companies
+  WHERE name ILIKE '%DIN CHINA%' AND name NOT ILIKE '%COLLECTION%'
+),
+mov AS (
+  SELECT
+    upper(regexp_replace(btrim(COALESCE(pv.sku, p.sku)), '^SKU[[:space:]]*', '')) AS sku_key,
+    sm.product_id,
+    sm.variation_id,
+    sm.quantity,
+    lower(btrim(COALESCE(sm.movement_type, ''))) AS mt,
+    lower(btrim(COALESCE(sm.reference_type, ''))) AS rt
+  FROM stock_movements sm
+  JOIN products p ON p.id = sm.product_id
+  JOIN china c ON c.id = sm.company_id
+  LEFT JOIN product_variations pv ON pv.id = sm.variation_id
+  WHERE upper(regexp_replace(btrim(COALESCE(pv.sku, p.sku)), '^SKU[[:space:]]*', '')) IN (
+    SELECT sku_key FROM targets
+  )
+),
+classified AS (
+  SELECT
+    sku_key,
+    product_id,
+    variation_id,
+    quantity,
+    CASE
+      WHEN mt = 'sale' OR rt = 'sale' THEN CASE WHEN COALESCE(quantity, 0) > 0 THEN 'sale_positive' ELSE 'sale_negative' END
+      WHEN mt = 'purchase' OR rt = 'purchase' THEN 'purchase'
+      ELSE 'other'
+    END AS bucket
+  FROM mov
+),
+by_grain AS (
+  SELECT
+    sku_key,
+    product_id,
+    variation_id,
+    ROUND(COALESCE(SUM(quantity), 0)::numeric, 4) AS signed_qty,
+    ROUND(COALESCE(SUM(ABS(quantity)) FILTER (WHERE bucket = 'sale_negative'), 0)::numeric, 4) AS sold_negative,
+    ROUND(COALESCE(SUM(ABS(quantity)) FILTER (WHERE bucket = 'sale_positive'), 0)::numeric, 4) AS sold_positive,
+    ROUND(COALESCE(SUM(ABS(quantity)) FILTER (WHERE bucket IN ('sale_negative', 'sale_positive')), 0)::numeric, 4) AS deployed_abs_sold,
+    COUNT(*) FILTER (WHERE bucket IN ('sale_negative', 'sale_positive'))::bigint AS sale_rows
+  FROM classified
+  GROUP BY sku_key, product_id, variation_id
+),
+product_roll AS (
+  SELECT
+    sku_key,
+    product_id,
+    ROUND(SUM(signed_qty)::numeric, 4) AS ledger_closing,
+    ROUND(SUM(sold_negative)::numeric, 4) AS gross_sold_negative,
+    ROUND(SUM(deployed_abs_sold)::numeric, 4) AS abs_sale_typed,
+    COUNT(*) FILTER (WHERE variation_id IS NOT NULL) AS variation_grains,
+    ROUND(COALESCE(SUM(signed_qty) FILTER (WHERE variation_id IS NULL), 0)::numeric, 4) AS parent_signed,
+    ROUND(COALESCE(SUM(sold_negative) FILTER (WHERE variation_id IS NULL), 0)::numeric, 4) AS parent_sold,
+    ROUND(COALESCE(SUM(sale_rows) FILTER (WHERE variation_id IS NULL), 0)::numeric, 0) AS parent_sale_rows
+  FROM by_grain
+  GROUP BY sku_key, product_id
+),
+shown AS (
+  SELECT
+    g.sku_key,
+    g.product_id,
+    g.variation_id,
+    g.signed_qty AS deployed_stock_qty,
+    g.deployed_abs_sold AS deployed_total_sold
+  FROM by_grain g
+  JOIN product_roll r ON r.product_id = g.product_id
+  WHERE (r.variation_grains > 0 AND g.variation_id IS NOT NULL)
+     OR (r.variation_grains = 0 AND g.variation_id IS NULL)
+)
+SELECT
+  'deployed_screen' AS section,
+  r.sku_key,
+  r.product_id::text,
+  COALESCE(s.variation_id::text, '') AS deployed_row_variation_id,
+  s.deployed_stock_qty,
+  s.deployed_total_sold,
+  r.parent_signed,
+  r.parent_sold,
+  r.parent_sale_rows,
+  r.ledger_closing AS full_ledger_closing,
+  ROUND((s.deployed_stock_qty - r.ledger_closing)::numeric, 4) AS overstatement_vs_ledger,
+  bs.cached_qty AS inventory_balance_qty,
+  ROUND((COALESCE(bs.cached_qty, 0) - r.ledger_closing)::numeric, 4) AS cache_minus_ledger,
+  CASE
+    WHEN r.parent_sale_rows > 0 AND r.variation_grains = 1
+      THEN 'variation row omits sales posted with variation_id NULL; single variation so the new report includes them once'
+    WHEN r.parent_sale_rows > 0
+      THEN 'parent sales exist and must not be copied onto every variation'
+    WHEN abs(COALESCE(bs.cached_qty, 0) - r.ledger_closing) > 0.0001
+      THEN 'inventory_balance differs from the full signed movement sum'
+    ELSE 'deployed variation/product row matches the full signed ledger'
+  END AS root_cause
+FROM product_roll r
+JOIN shown s ON s.product_id = r.product_id
+LEFT JOIN (
+  SELECT ib.product_id, ROUND(SUM(ib.qty)::numeric, 4) AS cached_qty
+  FROM inventory_balance ib
+  JOIN china c ON c.id = ib.company_id
+  GROUP BY ib.product_id
+) bs ON bs.product_id = r.product_id
+ORDER BY r.sku_key;
+
+-- 9c. Exact movement ids for sales posted without a variation. Read-only; do not update these rows here.
+WITH targets(sku_key) AS (
+  VALUES
+    ('0008'), ('0007'), ('0004'), ('0011'), ('PRD-0001'), ('0010'),
+    ('0005'), ('0009'), ('0017-1'), ('0012'), ('0003-3'), ('0014')
+),
+china AS (
+  SELECT id FROM companies
+  WHERE name ILIKE '%DIN CHINA%' AND name NOT ILIKE '%COLLECTION%'
+)
+SELECT
+  'unassigned_variation_movements' AS section,
+  upper(regexp_replace(btrim(p.sku), '^SKU[[:space:]]*', '')) AS sku_key,
+  sm.id::text AS movement_id,
+  sm.product_id::text,
+  sm.movement_type,
+  sm.reference_type,
+  COALESCE(sm.reference_id::text, '') AS reference_id,
+  sm.quantity,
+  sm.created_at
+FROM stock_movements sm
+JOIN products p ON p.id = sm.product_id
+JOIN china c ON c.id = sm.company_id
+JOIN targets t ON t.sku_key = upper(regexp_replace(btrim(p.sku), '^SKU[[:space:]]*', ''))
+WHERE sm.variation_id IS NULL
+ORDER BY sku_key, sm.created_at, sm.id;
+
 -- 10. Finalized purchase document qty for the same DIN CHINA grains.
 -- status final/received counts. draft, cancelled, and void do not.
 WITH targets(sku_key) AS (
@@ -484,7 +628,7 @@ SELECT 'purchase_documents' AS section,
        i.sku_key,
        i.product_id::text,
        COALESCE(i.variation_id::text, '') AS variation_id,
-       lower(btrim(COALESCE(pu.status, ''))) AS purchase_status,
+       lower(btrim(COALESCE(pu.status::text, ''))) AS purchase_status,
        COUNT(*)::bigint AS lines,
        ROUND(SUM(pi.quantity)::numeric, 4) AS document_qty
 FROM ids i
@@ -493,7 +637,7 @@ JOIN purchase_items pi
   ON pi.product_id = i.product_id
  AND pi.variation_id IS NOT DISTINCT FROM i.variation_id
 JOIN purchases pu ON pu.id = pi.purchase_id AND pu.company_id = i.company_id
-GROUP BY i.sku_key, i.product_id, i.variation_id, lower(btrim(COALESCE(pu.status, '')))
+GROUP BY i.sku_key, i.product_id, i.variation_id, lower(btrim(COALESCE(pu.status::text, '')))
 ORDER BY i.sku_key, purchase_status;
 
 -- 11. Finalized sale document qty. sales_items is the app's first write target.
@@ -521,7 +665,7 @@ SELECT 'sale_documents' AS section,
        i.sku_key,
        i.product_id::text,
        COALESCE(i.variation_id::text, '') AS variation_id,
-       lower(btrim(COALESCE(s.status, ''))) AS sale_status,
+       lower(btrim(COALESCE(s.status::text, ''))) AS sale_status,
        COUNT(*)::bigint AS lines,
        ROUND(SUM(si.quantity)::numeric, 4) AS document_qty,
        ROUND(SUM(COALESCE(si.total, si.quantity * COALESCE(si.unit_price, 0)))::numeric, 2) AS line_amount
@@ -531,7 +675,7 @@ JOIN sales_items si
   ON si.product_id = i.product_id
  AND si.variation_id IS NOT DISTINCT FROM i.variation_id
 JOIN sales s ON s.id = si.sale_id AND s.company_id = i.company_id
-GROUP BY i.sku_key, i.product_id, i.variation_id, lower(btrim(COALESCE(s.status, '')))
+GROUP BY i.sku_key, i.product_id, i.variation_id, lower(btrim(COALESCE(s.status::text, '')))
 ORDER BY i.sku_key, sale_status;
 
 -- 12. Possible duplicate posted movements (same reference, type, qty, branch).
@@ -555,4 +699,4 @@ HAVING COUNT(*) > 1
 ORDER BY copies DESC, sm.product_id
 LIMIT 200;
 
-COMMIT;
+ROLLBACK;

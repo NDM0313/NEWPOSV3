@@ -2,7 +2,7 @@
 
 **Verdict: STOCK_REPORT_BLOCKED**
 
-The candidate report is implemented and checked on synthetic data. It is not ready for production until the owner runs the read-only reconciliation on DIN CHINA and reviews the 12 SKU differences. This change was not merged and was not deployed. No production stock, sales, purchases, balances, or journals were modified.
+Production sections 1–9 were read at 2026-12-12 16:49 UTC (21:49 PKT). Sections 10–12 did not run because `purchases.status` is an enum and `COALESCE(pu.status, '')` is invalid. The script now casts `status::text` and ends with `ROLLBACK`. Re-run that script before any production use. This change is not merged and not deployed. No production stock, sales, purchases, balances, or journals were modified.
 
 ## Versions
 
@@ -15,32 +15,74 @@ The candidate report is implemented and checked on synthetic data. It is not rea
 
 The live database was not reachable from this environment and no production credentials were used. Live column names below are inferred from `migrations/` and the app. The read-only script prints `information_schema.columns` first so a missing column is visible without a write.
 
-## Confirmed root causes (from the current code)
+## Production facts (sections 1–9, 2026-12-12 16:49 UTC)
 
-These are defects in the report that was deployed with `078e4965`. They are not yet measured against the 12 live SKUs.
+| Company | UUID | Movements |
+|---|---|---|
+| DIN CHINA | `30bd8592-3384-4f34-899a-f3907e336485` | 198 |
+| DIN COLLECTION | `e08a04af-22a8-4869-9b4d-da31fce13158` | 0 |
 
-1. **Unpaginated movement read.** `getMovementAggregates` loads `stock_movements` in one PostgREST response. `fetchStockMovementsBatched` chunks product ids and still does not page movement rows. A `PGRST_DB_MAX_ROWS` cap (often 1000) silently drops the rest. The Docker check is in the read-only script.
-2. **Failed reads became zeros.** A movement query error was logged and returned as an empty aggregate, so the report could show sold/transferred/adjusted as 0.
-3. **Sales were absolute values.** `totalSold` used `Math.abs` on `sale` rows and did not net `SALE_CANCELLED`, sale returns, or purchase returns. Opening stock and total purchased were not columns.
-4. **No date scope.** The page loaded current overview stock and all-history movement totals. It did not separate opening stock (before the start date) from activity inside the range.
-5. **Opening cutover could be double-counted.** A full signed sum adds historical purchases and sales that an `opening_stock` / `opening_balance` row already represents.
-6. **Branch null rows were copied into every branch.** `applyBranchStockMovementFilter` keeps `branch_id IS NULL` inside each branch view. Company-wide totals then no longer equal the sum of branch views.
-7. **Potential profit mixed unlike products.** Closing retail of priced rows was compared with cost of every row, including products whose selling price is missing or zero. That missing price was treated as zero revenue.
-8. **Unknown movement types disappeared.** Anything other than sale, transfer, or adjustment was omitted from the old aggregate instead of being shown.
+`PGRST_DB_MAX_ROWS` is 1000. DIN CHINA has 198 movement rows, so truncation is **not** why these 12 SKUs are wrong today. The pagination and RPC stay, because a later company can pass 1000 rows. There are **no opening movements** for DIN CHINA, so an opening cutover is not the cause. Movement types are `SALE` 131, `sale` 47, `purchase` 18, `SALE_CANCELLED` 1, `sale_return` 1. Case is normalized.
 
-`products.current_stock` and `product_variations.stock` are not used as the report quantity. Quantity remains the signed `stock_movements` ledger. Document quantities are not added on top of the movements those documents already posted.
+## Confirmed root cause of the overstated stock
+
+Purchases are posted on the variation. Many sales are posted on the parent product with `variation_id` NULL. The deployed Stock Report shows one row per variation and uses only that variation's movements. Parent sales never reduce that row, so remaining stock is high and total sold is short.
+
+Example, SKU 0014 (`VELVET SETECHABLE`, product `71c8a39d-b31f-458b-801f-34c964fb9cb1`):
+
+- Variation `efeec767-d7b8-4c41-811b-56e2b4d40dbd`: signed **54,183.35** (purchases 64,480.05, negative sales 10,724.70, positive sale-typed qty 428.00)
+- Parent, 18 sale rows, variation NULL: signed **-23,194.68**
+- Full ledger: **30,988.67**
+- Deployed variation row shows **54,183.35**, which is **23,194.68 too high**, and it does not show those 18 sales
+
+The same pattern is 0003-3, 0004, 0005, 0009, and 0017-1. SKU 0005's variation row is **+1,326.40** while the full ledger is **-2,498.30**. SKU 0009's variation row is **+902.30** while the full ledger is **-151.70**. Those two are the negative stocks. The deployed screen hides both negatives.
+
+Each of these products has one variation. The candidate report now includes the unassigned sales **once** on that variation and sets integrity `sales_without_variation`. It does not copy them onto every variation. A product with two or more variations keeps a separate row labeled "Not assigned to a variation" so the sales are visible and are not double-counted. `SALE` and `sale` are the same bucket.
+
+Other code defects remain fixed even though they are not the DIN CHINA discrepancy today: unpaged reads, errors that became zeros, absolute sale quantities, missing purchase and return columns, and potential profit that treated a missing price as zero.
 
 ## Before / after for the 12 DIN CHINA SKUs
 
-Not available yet. The screen quantities on production were not read, and this environment cannot see Postgres.
+Quantities are meters. "Deployed stock" is the variation-only signed sum the current screen shows (the parent sum for PRD-0001, which has no variation). "Deployed sold" is the absolute quantity of sale-typed rows on that same grain, which is what `Math.abs` did. "Ledger closing" is every signed movement, parent plus variation. That is the candidate closing stock. "Parent sales missed" is the negative sale quantity posted with no variation.
 
-| SKU | Report qty (live) | Ledger qty | Purchase qty | Sold qty | Expected qty | Difference | Root cause |
-|---|---|---|---|---|---|---|---|
-| 0008, 0007, 0004, 0011, PRD-0001, 0010, 0005, 0009, 0017-1, 0012, 0003-3, 0014 | pending | pending | pending | pending | pending | pending | pending the read-only script |
+| SKU | Product | Deployed stock | Deployed sold | Parent sales missed | Ledger closing (candidate) | Overstatement | inventory_balance | Cache minus ledger |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 0003-3 | TR | 2,632.35 | 1,579.95 | 551.30 | 2,081.05 | 551.30 | 733.50 | -1,347.55 |
+| 0004 | KATAN RIYAN | 9,951.10 | 16,835.60 | 7,196.00 | 2,755.10 | 7,196.00 | 2,755.10 | 0.00 |
+| 0005 | SHAMIZ RIYAN | 1,326.40 | 22,254.20 | 3,824.70 | -2,498.30 | 3,824.70 | -2,498.30 | 0.00 |
+| 0007 | GRIAB RIYAN | 1,069.80 | 0.00 | 0.00 | 1,069.80 | 0.00 | 1,069.80 | 0.00 |
+| 0008 | DUBAL SHADE POLYSTER | 35.40 | 2,209.20 | 0.00 | 35.40 | 0.00 | 35.40 | 0.00 |
+| 0009 | SILK COLOR POLYSTER | 902.30 | 7,058.40 | 1,054.00 | -151.70 | 1,054.00 | -151.70 | 0.00 |
+| 0010 | RIYAN SILK PRINT | 1,332.00 | 685.70 | 0.00 | 1,332.00 | 0.00 | 1,332.00 | 0.00 |
+| 0011 | RAD RIYAN | 768.80 | 1,898.20 | 0.00 | 768.80 | 0.00 | 768.80 | 0.00 |
+| 0012 | TC | 8,840.30 | 5,569.90 | 0.00 | 8,840.30 | 0.00 | 8,840.30 | 0.00 |
+| 0014 | VELVET SETECHABLE | 54,183.35 | 11,152.70 | 23,194.68 | 30,988.67 | 23,194.68 | 30,709.67 | -279.00 |
+| 0017-1 | TAIBO | 9,914.25 | 33,585.75 | 9,013.00 | 901.25 | 9,013.00 | 341.25 | -560.00 |
+| PRD-0001 | Raw SIlk 58G | 4,777.80 | 0.00 | 0.00 | 4,777.80 | 0.00 | 4,777.80 | 0.00 |
 
-Run `reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql` on production with `BEGIN READ ONLY`. Section `sku_reconciliation` is the per-SKU table. Section `compact` is the candidate formula's own tie-out after pre-opening rows are excluded. Section `company_movement_volume` shows whether a 1000-row cap can truncate the company. `PGRST_DB_MAX_ROWS` is usually only in the PostgREST container environment; the script says how to print it with `docker exec`.
+Deployed sold for 0005 and 0009 also includes positive sale-typed quantity on the variation (3,824.70 and 1,054.00). Those rows increase stock and are not extra outward sales. The candidate keeps them in the signed closing and does not treat them as additional gross sold. Section 9c of the fixed script lists the movement ids.
 
-Until that output is reviewed, do not treat the candidate closing stock as the live DIN CHINA number.
+Section 9 of the first run summed parent and variation together, so it matched the candidate closing and did **not** match the deployed screen. Section `deployed_screen` in the updated script is the screen comparison.
+
+## inventory_balance
+
+`inventory_balance` has no `variation_id`. It is one product-level quantity. For 9 of the 12 SKUs it already equals the full signed movement sum, including the parent sales the screen omitted. That is why 0004, 0005, and 0009 agree with the ledger and disagree with the deployed variation row.
+
+Three products do not match the ledger:
+
+| SKU | Product id | Cache | Ledger | Gap |
+|---|---|---:|---:|---:|
+| 0003-3 | `45e72f65-67aa-48b9-8e3b-2533f543e86b` | 733.50 | 2,081.05 | -1,347.55 |
+| 0014 | `71c8a39d-b31f-458b-801f-34c964fb9cb1` | 30,709.67 | 30,988.67 | -279.00 |
+| 0017-1 | `b881fbdd-b5c4-4fab-8e4b-5330263b2e42` | 341.25 | 901.25 | -560.00 |
+
+The report shows the movement total and flags `cached_balance_mismatch`. It does not silently switch to the cache. The gap is not explained by the parent/variation split. Sections 10–12 are still required before calling any cache row wrong enough to rewrite: a duplicate movement or a document that never posted would change the ledger side.
+
+No repair of sale `variation_id` is included. Rewriting posted movement ids would change other stock screens. The report attributes those sales without editing them.
+
+`reports/stock-report-reconciliation-20261212/OPTIONAL_inventory_balance_repair_NOT_TO_RUN.sql` is a guarded cache-only package for those three product ids. It requires an explicit session setting, checks the ledger totals still match this snapshot, copies the old `inventory_balance` rows, and ends with `ROLLBACK`. It was not executed.
+
+## What the candidate calculates
 
 ## What the candidate calculates
 
@@ -81,9 +123,9 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 
 ## Remaining blockers
 
-1. Production read-only output for the 12 DIN CHINA SKUs is not in hand. That is why the verdict stays **STOCK_REPORT_BLOCKED**.
-2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` on production until that review. The UI still works without it by paging the ledger, but the server aggregate is the intended path.
-3. No historical stock repair package was executed. If the reconciliation shows duplicate movements or a bad opening row, that repair needs its own backup, id list, and approval. This change does not update posting triggers.
+1. Sections 10–12 have not run. Purchase and sale document quantities, and the duplicate-movement list, are still unknown. That is why the verdict stays **STOCK_REPORT_BLOCKED**. The fixed script is ready to run: `reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql` (`BEGIN READ ONLY`, `status::text`, ends with `ROLLBACK`).
+2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` on production until that review. The UI still works without it by paging the ledger, but the server aggregate is the intended path. The page, not the raw RPC rows, folds a single variation's unassigned sales.
+3. The optional cache package was not executed. Do not run it, and do not rewrite sale `variation_id`, until sections 10–12 are reviewed.
 4. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
 
 ## Rollback

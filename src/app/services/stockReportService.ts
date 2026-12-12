@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase';
 import {
   applyDocumentFactsToLines,
   buildStockReport,
+  finalizeStockReportLines,
   type BuildStockReportInput,
   type StockReportDocumentInput,
   type StockReportLine,
@@ -369,6 +370,33 @@ async function loadProducts(query: StockReportQuery): Promise<StockReportProduct
   return out;
 }
 
+async function attachCachedBalance(companyId: string, lines: StockReportLine[]): Promise<StockReportLine[]> {
+  const cache = new Map<string, number>();
+  try {
+    const rows = await pageRange('Inventory balance', (from, to) =>
+      supabase
+        .from('inventory_balance')
+        .select('id, product_id, qty')
+        .eq('company_id', companyId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+    for (const row of rows as Array<{ product_id?: string; qty?: number | string | null }>) {
+      if (!row.product_id) continue;
+      cache.set(row.product_id, roundCache((cache.get(row.product_id) || 0) + num(row.qty)));
+    }
+  } catch {
+    return finalizeStockReportLines(lines);
+  }
+  return finalizeStockReportLines(lines.map((line) => (
+    cache.has(line.productId) ? { ...line, cachedBalance: cache.get(line.productId) ?? null } : line
+  )));
+}
+
+function roundCache(n: number): number {
+  return Math.round(n * 10000) / 10000;
+}
+
 function scopeInput(query: StockReportQuery, movements: StockReportMovementInput[], products: StockReportProductInput[], documents: StockReportDocumentInput[] | null): BuildStockReportInput {
   return {
     companyId: query.companyId,
@@ -435,6 +463,7 @@ export async function loadStockReport(query: StockReportQuery): Promise<StockRep
       }
       const drilldownInput = scopeInput(query, openings, [], documents);
       if (documents) lines = applyDocumentFactsToLines(lines, drilldownInput);
+      lines = await attachCachedBalance(query.companyId, lines);
       const first = (probe.data || []) as Array<Record<string, unknown>>;
       return {
         error: null,
@@ -463,9 +492,10 @@ export async function loadStockReport(query: StockReportQuery): Promise<StockRep
     }
     const input = scopeInput(query, movements, products, documents);
     const built = buildStockReport(input);
+    const lines = await attachCachedBalance(query.companyId, built.lines);
     return {
       error: null,
-      lines: built.lines,
+      lines,
       documentsProvided: built.documentsProvided,
       documentWarning,
       excludedNullBranchCount: built.excludedNullBranchCount,
