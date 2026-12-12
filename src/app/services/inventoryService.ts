@@ -1296,8 +1296,7 @@ export const inventoryService = {
     query = applyBranchStockMovementFilter(query, branchId);
     const { data: movements, error } = await query;
     if (error) {
-      console.warn('[INVENTORY SERVICE] getMovementAggregates error:', error.message);
-      return [];
+      throw new Error(error.message || 'Stock movement aggregates could not be loaded.');
     }
     if (!movements?.length) return [];
 
