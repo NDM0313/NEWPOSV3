@@ -20,6 +20,10 @@ if [ "$NEEDS" = 1 ]; then
     echo "REFUSED: migrations or deploy scripts changed without docs/safety/checkpoints/" >&2
     exit 1
   fi
+  if ! grep -R -q "Do not restore this backup over production" docs/safety/checkpoints/; then
+    echo "REFUSED: checkpoint does not forbid restoring an old full database over production" >&2
+    exit 1
+  fi
 fi
 if [ -f migrations/20261212190000_sale_final_stock_on_insert.sql ]; then
   if grep -q 'CREATE CONSTRAINT TRIGGER' migrations/20261212190000_sale_final_stock_on_insert.sql; then

@@ -3,10 +3,58 @@
 -- A deferred AFTER INSERT trigger on the header commits before those lines exist,
 -- so it must not post stock. This migration removes that trigger if it was created.
 -- Stock is posted by complete_sale_stock_posting after the lines exist, and again
--- when a draft becomes final. Each eligible line is posted once. Null quantity is
--- skipped. Quantity is never replaced with 1.
+-- when a draft becomes final. A product whose sale movements already equal the
+-- document quantity is left alone, including when the movement sits on a variation
+-- and the document variation is null. Null quantity is skipped. Quantity is never
+-- replaced with 1. Selling price is never stored as inventory cost.
 
 DROP TRIGGER IF EXISTS sale_final_stock_movement_insert_trigger ON sales;
+
+CREATE OR REPLACE FUNCTION public._sale_stock_completion_insert(
+  p_company uuid,
+  p_branch uuid,
+  p_product uuid,
+  p_variation uuid,
+  p_qty numeric,
+  p_cost numeric,
+  p_sale uuid,
+  p_boxes numeric,
+  p_pieces numeric,
+  p_has_box boolean
+) RETURNS void
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_has_box AND p_boxes IS NOT NULL THEN
+    INSERT INTO stock_movements (
+      company_id, branch_id, product_id, variation_id,
+      quantity, unit_cost, total_cost, movement_type,
+      reference_type, reference_id, notes, created_at,
+      box_change, piece_change
+    ) VALUES (
+      p_company, p_branch, p_product, p_variation,
+      p_qty, p_cost, p_cost * abs(p_qty), 'SALE',
+      'sale', p_sale,
+      'sale_stock_completion gap=' || p_qty::text,
+      NOW(), p_boxes, p_pieces
+    );
+  ELSE
+    INSERT INTO stock_movements (
+      company_id, branch_id, product_id, variation_id,
+      quantity, unit_cost, total_cost, movement_type,
+      reference_type, reference_id, notes, created_at
+    ) VALUES (
+      p_company, p_branch, p_product, p_variation,
+      p_qty, p_cost, p_cost * abs(p_qty), 'SALE',
+      'sale', p_sale,
+      'sale_stock_completion gap=' || p_qty::text,
+      NOW()
+    );
+  END IF;
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.complete_sale_stock_posting(p_sale_id uuid)
 RETURNS integer
@@ -20,7 +68,24 @@ DECLARE
   v_posted integer := 0;
   v_uid uuid;
   v_company uuid;
-  v_mark text;
+  v_prod record;
+  v_doc numeric;
+  v_grain record;
+  v_actual numeric;
+  v_gap numeric;
+  v_left numeric;
+  v_g_actual numeric;
+  v_g_delta numeric;
+  v_post numeric;
+  v_cost numeric;
+  v_sku text;
+  v_track boolean;
+  v_has_track boolean;
+  v_has_bespoke boolean;
+  v_has_pack boolean;
+  v_has_box boolean;
+  v_boxes numeric;
+  v_pieces numeric;
 BEGIN
   IF p_sale_id IS NULL THEN
     RAISE EXCEPTION 'SALE_STOCK_ID_REQUIRED';
@@ -60,45 +125,181 @@ BEGIN
     RETURN 0;
   END IF;
 
-  FOR v_item IN
-    SELECT id, product_id, variation_id, quantity, unit_price
-    FROM sales_items
-    WHERE sale_id = p_sale_id
-    ORDER BY id
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'track_stock'
+  ) INTO v_has_track;
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sales_items' AND column_name = 'bespoke_parent_item_id'
+  ) INTO v_has_bespoke;
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'sales_items' AND column_name = 'packing_details'
+  ) INTO v_has_pack;
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'stock_movements' AND column_name = 'box_change'
+  ) INTO v_has_box;
+
+  FOR v_prod IN
+    SELECT si.product_id, SUM(si.quantity) AS doc_qty
+    FROM sales_items si
+    WHERE si.sale_id = p_sale_id
+      AND si.quantity IS NOT NULL
+      AND si.quantity > 0
+      AND si.product_id IS NOT NULL
+    GROUP BY si.product_id
   LOOP
-    IF v_item.quantity IS NULL OR v_item.quantity <= 0 OR v_item.product_id IS NULL THEN
+    v_doc := v_prod.doc_qty;
+    v_sku := '';
+    v_cost := 0;
+    v_track := true;
+    IF to_regclass('public.products') IS NOT NULL THEN
+      SELECT COALESCE(sku, ''), COALESCE(cost_price, 0)
+        INTO v_sku, v_cost
+      FROM products
+      WHERE id = v_prod.product_id;
+      IF v_has_track THEN
+        EXECUTE 'SELECT COALESCE(track_stock, true) FROM products WHERE id = $1'
+          INTO v_track USING v_prod.product_id;
+      END IF;
+    END IF;
+    IF v_sku ILIKE 'CUSTOM-%' OR v_track IS FALSE THEN
       CONTINUE;
     END IF;
-    v_mark := 'sale_item:' || v_item.id::text;
-    IF EXISTS (
-      SELECT 1
+
+    IF v_has_bespoke THEN
+      EXECUTE
+        'SELECT COALESCE(SUM(quantity), 0) FROM sales_items
+         WHERE sale_id = $1 AND product_id = $2 AND quantity > 0 AND bespoke_parent_item_id IS NULL'
+        INTO v_doc USING p_sale_id, v_prod.product_id;
+      IF v_doc IS NULL OR v_doc <= 0 THEN
+        CONTINUE;
+      END IF;
+    END IF;
+
+    SELECT COALESCE(SUM(sm.quantity), 0) INTO v_actual
+    FROM stock_movements sm
+    WHERE sm.reference_id = p_sale_id
+      AND lower(btrim(COALESCE(sm.reference_type, ''))) = 'sale'
+      AND lower(btrim(COALESCE(sm.movement_type, ''))) = 'sale'
+      AND sm.product_id = v_prod.product_id;
+
+    v_gap := (-v_doc) - v_actual;
+    IF abs(v_gap) <= 0.0001 THEN
+      CONTINUE;
+    END IF;
+
+    v_left := v_gap;
+    IF v_has_bespoke THEN
+      FOR v_grain IN EXECUTE
+        'SELECT variation_id, SUM(quantity) AS qty
+         FROM sales_items
+         WHERE sale_id = $1 AND product_id = $2 AND quantity > 0 AND bespoke_parent_item_id IS NULL
+         GROUP BY variation_id
+         ORDER BY SUM(quantity) DESC'
+        USING p_sale_id, v_prod.product_id
+      LOOP
+        EXIT WHEN abs(v_left) <= 0.0001;
+        SELECT COALESCE(SUM(sm.quantity), 0) INTO v_g_actual
+        FROM stock_movements sm
+        WHERE sm.reference_id = p_sale_id
+          AND lower(btrim(COALESCE(sm.reference_type, ''))) = 'sale'
+          AND lower(btrim(COALESCE(sm.movement_type, ''))) = 'sale'
+          AND sm.product_id = v_prod.product_id
+          AND sm.variation_id IS NOT DISTINCT FROM v_grain.variation_id;
+        v_g_delta := (-v_grain.qty) - v_g_actual;
+        IF v_left < 0 AND v_g_delta < 0 THEN
+          v_post := GREATEST(v_g_delta, v_left);
+        ELSIF v_left > 0 AND v_g_delta > 0 THEN
+          v_post := LEAST(v_g_delta, v_left);
+        ELSE
+          v_post := 0;
+        END IF;
+        IF abs(v_post) > 0.0001 THEN
+          v_boxes := NULL;
+          v_pieces := NULL;
+          IF v_has_pack AND v_has_box AND abs(v_post + v_grain.qty) <= 0.0001 THEN
+            EXECUTE
+              'SELECT COALESCE(SUM(NULLIF(packing_details->>''total_boxes'', '''')::numeric), 0),
+                      COALESCE(SUM(NULLIF(packing_details->>''total_pieces'', '''')::numeric), 0)
+               FROM sales_items
+               WHERE sale_id = $1 AND product_id = $2
+                 AND variation_id IS NOT DISTINCT FROM $3 AND quantity > 0
+                 AND bespoke_parent_item_id IS NULL'
+              INTO v_boxes, v_pieces
+              USING p_sale_id, v_prod.product_id, v_grain.variation_id;
+            IF v_post < 0 THEN
+              v_boxes := -v_boxes;
+              v_pieces := -v_pieces;
+            END IF;
+          END IF;
+          PERFORM public._sale_stock_completion_insert(
+            v_sale.company_id, v_sale.branch_id, v_prod.product_id, v_grain.variation_id,
+            v_post, v_cost, p_sale_id, v_boxes, v_pieces, v_has_box
+          );
+          v_left := v_left - v_post;
+          v_posted := v_posted + 1;
+        END IF;
+      END LOOP;
+    ELSE
+    FOR v_grain IN
+      SELECT si.variation_id, SUM(si.quantity) AS qty
+      FROM sales_items si
+      WHERE si.sale_id = p_sale_id
+        AND si.product_id = v_prod.product_id
+        AND si.quantity IS NOT NULL
+        AND si.quantity > 0
+      GROUP BY si.variation_id
+      ORDER BY SUM(si.quantity) DESC
+    LOOP
+      EXIT WHEN abs(v_left) <= 0.0001;
+      SELECT COALESCE(SUM(sm.quantity), 0) INTO v_g_actual
       FROM stock_movements sm
       WHERE sm.reference_id = p_sale_id
         AND lower(btrim(COALESCE(sm.reference_type, ''))) = 'sale'
         AND lower(btrim(COALESCE(sm.movement_type, ''))) = 'sale'
-        AND position(v_mark in COALESCE(sm.notes, '')) > 0
-    ) THEN
-      CONTINUE;
+        AND sm.product_id = v_prod.product_id
+        AND sm.variation_id IS NOT DISTINCT FROM v_grain.variation_id;
+      v_g_delta := (-v_grain.qty) - v_g_actual;
+      IF v_left < 0 AND v_g_delta < 0 THEN
+        v_post := GREATEST(v_g_delta, v_left);
+      ELSIF v_left > 0 AND v_g_delta > 0 THEN
+        v_post := LEAST(v_g_delta, v_left);
+      ELSE
+        v_post := 0;
+      END IF;
+      IF abs(v_post) <= 0.0001 THEN
+        CONTINUE;
+      END IF;
+
+      v_boxes := NULL;
+      v_pieces := NULL;
+      IF v_has_pack AND v_has_box AND abs(v_post + v_grain.qty) <= 0.0001 THEN
+        EXECUTE
+          'SELECT COALESCE(SUM(NULLIF(packing_details->>''total_boxes'', '''')::numeric), 0),
+                  COALESCE(SUM(NULLIF(packing_details->>''total_pieces'', '''')::numeric), 0)
+           FROM sales_items
+           WHERE sale_id = $1 AND product_id = $2
+             AND variation_id IS NOT DISTINCT FROM $3
+             AND quantity > 0'
+          INTO v_boxes, v_pieces
+          USING p_sale_id, v_prod.product_id, v_grain.variation_id;
+        IF v_post < 0 THEN
+          v_boxes := -v_boxes;
+          v_pieces := -v_pieces;
+        END IF;
+      END IF;
+
+      PERFORM public._sale_stock_completion_insert(
+        v_sale.company_id, v_sale.branch_id, v_prod.product_id, v_grain.variation_id,
+        v_post, v_cost, p_sale_id, v_boxes, v_pieces, v_has_box AND v_boxes IS NOT NULL
+      );
+      v_left := v_left - v_post;
+      v_posted := v_posted + 1;
+    END LOOP;
     END IF;
-    INSERT INTO stock_movements (
-      company_id, branch_id, product_id, variation_id,
-      quantity, unit_cost, total_cost, movement_type,
-      reference_type, reference_id, notes, created_at
-    ) VALUES (
-      v_sale.company_id,
-      v_sale.branch_id,
-      v_item.product_id,
-      v_item.variation_id,
-      -v_item.quantity,
-      COALESCE(v_item.unit_price, 0),
-      COALESCE(v_item.unit_price, 0) * v_item.quantity,
-      'SALE',
-      'sale',
-      p_sale_id,
-      v_mark,
-      NOW()
-    );
-    v_posted := v_posted + 1;
   END LOOP;
   RETURN v_posted;
 END;
@@ -133,7 +334,7 @@ CREATE TRIGGER sale_final_stock_movement_trigger
   EXECUTE FUNCTION handle_sale_final_stock_movement();
 
 COMMENT ON FUNCTION public.complete_sale_stock_posting(uuid) IS
-  'Post one stock movement per final sale line that does not already have one. Call after the lines exist. Does not default a missing quantity to 1.';
+  'Fill only a real quantity gap between final sale lines and existing sale movements. A matching product total is left alone. Selling price is not inventory cost.';
 
 DO $$
 BEGIN

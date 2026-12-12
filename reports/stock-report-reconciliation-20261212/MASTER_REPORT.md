@@ -2,6 +2,21 @@
 
 **Verdict: INVENTORY_CORE_FULL_STAGING_BLOCKED**
 
+| # | Area | Status |
+|---|---|---|
+| 1 | Database data restore | READY. `erp_backup_20261212_030001.tar.gz` restored in a throwaway container and matched live as of the dump. |
+| 2 | Full disaster-recovery completeness | BLOCKED. Roles, `ensure_rls`, storage files, and PITR are not in that restore. |
+| 3 | Backup encryption | BLOCKED. Plan only. Existing readable backups are kept. |
+| 4 | Attachment backup | BLOCKED. Daily archive has `storage.objects` metadata, not the files. |
+| 5 | Role and RLS recovery | PARTIAL. Platform roles come from init. `n8n_ig_migration` and `n8n_evo_mirror` and four policies do not. `ensure_rls` needs a `postgres` restore or a recreate. |
+| 6 | Network security | BLOCKED. Ports bind `0.0.0.0` and ufw is inactive. Outside exposure is `PENDING`. Firewall is not enabled. |
+| 7 | Isolated real-auth staging | BLOCKED. Compose is written and not started. The `erp-db` stack is not isolated. |
+| 8 | Inventory core integration | PARTIAL. Stock report and the quantity-gap posting function are in this branch. Not every screen is proven, and nothing is deployed. |
+| 9 | Historical repair readiness | PARTIAL. The three-item package rehearsed on `stock_report_repair_rehearsal` and refuses every other database. Not run on production. The 80 grain mismatches are not in it. |
+| 10 | Cache repair readiness | BLOCKED. Separate from the movement repair. Not run. |
+
+Server facts still marked `PENDING` in `docs/safety/BACKUP_HARDENING_PLAN.md` wait for the owner's read-only checks. They are not filled with guesses.
+
 Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend SHA on record is `fdd3c17dae920b9947778f2e68ec508b78594905`.
 
 Backup restoration of `erp_backup_20261212_030001.tar.gz` is verified. See `docs/safety/RESTORE_TEST_20261213.md`. A full pass still needs a real Supabase Auth and PostgREST staging that cannot see production, the ERP save sequence through that API, and cross-screen checks on that staging. The `erp-db` stack on dinserver routes storage and REST at production, so it is not that staging. The auth stand-in from the earlier local pass is not acceptance.

@@ -178,6 +178,21 @@ export async function syncSaleStockForDocument(saleId: string): Promise<Document
     return { saleId, adjustmentsInserted: 0, keysAdjusted: [] };
   }
 
+  const { data: rpcCount, error: rpcErr } = await supabase.rpc('complete_sale_stock_posting', {
+    p_sale_id: saleId,
+  });
+  if (!rpcErr) {
+    return { saleId, adjustmentsInserted: Number(rpcCount) || 0, keysAdjusted: [] };
+  }
+  const rpcMissing =
+    rpcErr.code === 'PGRST202' ||
+    rpcErr.code === '42883' ||
+    /does not exist|could not find the function/i.test(String(rpcErr.message || ''));
+  if (!rpcMissing) {
+    console.warn('[documentStockSyncService] complete_sale_stock_posting:', rpcErr.message);
+    return { saleId, adjustmentsInserted: 0, keysAdjusted: [] };
+  }
+
   try {
     const { ensureStudioProductionInForSale } = await import('@/app/services/studioStockLifecycleService');
     await ensureStudioProductionInForSale(saleId);
@@ -234,7 +249,15 @@ export async function syncSaleStockForDocument(saleId: string): Promise<Document
 
     const [productId, varPart] = k.split('|');
     const variationId = varPart === '' ? null : varPart;
-    const unitPrice = lineMap.get(k)?.unit_price || 0;
+    let productExpected = 0;
+    let productActual = 0;
+    for (const [key, row] of lineMap) {
+      if (key.split('|')[0] === productId) productExpected += row.qty;
+    }
+    for (const [key, qty] of movMap) {
+      if (key.split('|')[0] === productId) productActual += qty;
+    }
+    if (Math.abs(-productExpected - productActual) <= EPS) continue;
     const { data: auth } = await supabase.auth.getUser();
 
     const { error: insErr } = await supabase.from('stock_movements').insert({
@@ -243,8 +266,8 @@ export async function syncSaleStockForDocument(saleId: string): Promise<Document
       product_id: productId,
       variation_id: variationId,
       quantity: delta,
-      unit_cost: unitPrice,
-      total_cost: delta * (unitPrice || 0),
+      unit_cost: 0,
+      total_cost: 0,
       movement_type: 'sale',
       reference_type: 'sale',
       reference_id: saleId,

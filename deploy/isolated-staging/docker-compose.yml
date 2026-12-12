@@ -1,0 +1,48 @@
+# Isolated staging. Do not start this until ERP_ISOLATED_STAGING_APPROVED=YES
+# and deploy/isolated-staging/up.sh is run on a host that is not short of disk.
+# This file is not wired to production volumes, networks, or secrets.
+
+services:
+  db:
+    image: supabase/postgres:17.6.1.136
+    environment:
+      POSTGRES_PASSWORD: ${STAGING_POSTGRES_PASSWORD:?set STAGING_POSTGRES_PASSWORD}
+    volumes:
+      - staging_db:/var/lib/postgresql/data
+    networks: [staging]
+    mem_limit: 2g
+    cpus: 1
+
+  auth:
+    image: supabase/gotrue:v2.158.1
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: http://127.0.0.1:54321
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://postgres:${STAGING_POSTGRES_PASSWORD}@db:5432/postgres
+      GOTRUE_SITE_URL: http://127.0.0.1:5173
+      GOTRUE_JWT_SECRET: ${STAGING_JWT_SECRET:?set STAGING_JWT_SECRET}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_DISABLE_SIGNUP: "true"
+    depends_on: [db]
+    networks: [staging]
+    mem_limit: 512m
+
+  rest:
+    image: postgrest/postgrest:v12.2.3
+    environment:
+      PGRST_DB_URI: postgres://postgres:${STAGING_POSTGRES_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${STAGING_JWT_SECRET}
+    depends_on: [db]
+    networks: [staging]
+    mem_limit: 512m
+
+networks:
+  staging:
+    internal: true
+
+volumes:
+  staging_db:

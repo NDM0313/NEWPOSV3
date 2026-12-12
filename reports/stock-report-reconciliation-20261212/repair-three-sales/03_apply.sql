@@ -1,4 +1,6 @@
 -- Apply the three missing movements. Isolated rehearsal only.
+-- Does not touch the 80 grain-mismatch invoices. Refuses every database
+-- except stock_report_repair_rehearsal, so this file cannot run on production.
 -- Requires the backup marker written by the rehearsal script. Idempotent.
 \set ON_ERROR_STOP on
 BEGIN;

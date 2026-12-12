@@ -16,6 +16,7 @@
 - Affected modules: stock report, sale stock posting, safety docs
 - Rollback: frontend SHA above; posting function is not on production; three-item repair has 05_rollback.sql and was not applied to production
 - Approval: restore test only. Production gates 1–5 stay closed. Follow-up backup gaps (roles, `ensure_rls`, storage files, PITR, `erp_core` FK orphans) are not approved.
+- Do not restore this backup over production. Transactions after 2026-12-11 22:00:01 UTC exist only on the live database.
 - PITR: not available. `archive_mode` off, no `archive_command`, `wal_level=logical`, 0 replication slots. RPO about 24 hours.
 - Bunny retention in force: 7 daily / 4 weekly / 3 monthly. Not changed.
 - Staging stack `/home/ndm313/m70q/stacks/erp-db` is not isolated from production.

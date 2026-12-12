@@ -6,7 +6,8 @@ export function SafetyRecoveryTab() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        System safety status from the sanitized checkpoint. Unknown means this screen has not verified it.
+        Recorded evidence from the reviewed checkpoint and the 2026-12-13 restore test.
+        This screen does not query production and does not report a live success it has not verified.
         Recovery of production stays on the server, with a separate approval.
       </p>
       <table className="w-full text-sm border border-border">
