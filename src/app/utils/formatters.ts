@@ -222,6 +222,7 @@ export const formatStockReference = (options: {
   movementId?: string | null;
   saleInvoiceNo?: string | null;
   purchaseInvoiceNo?: string | null;
+  customerBillRef?: string | null;
   notes?: string | null;
 }): string => {
   const { referenceType, referenceId, movementId, saleInvoiceNo, purchaseInvoiceNo, notes } = options;
@@ -247,10 +248,12 @@ export const formatStockReference = (options: {
   }
 
   if (type.includes('sale') || type.includes('invoice')) {
-    if (saleInvoiceNo && !isUUID(saleInvoiceNo)) return saleInvoiceNo;
-    if (referenceId && isUUID(referenceId)) return `SL-${referenceId.substring(0, 4)}`;
-    if (referenceId) return referenceId;
-    return 'SL-????';
+    const bill = String(options.customerBillRef || '').trim();
+    const withBill = (label: string) => (bill ? `${label} / Bill: ${bill}` : label);
+    if (saleInvoiceNo && !isUUID(saleInvoiceNo)) return withBill(saleInvoiceNo);
+    if (referenceId && isUUID(referenceId)) return withBill(`SL-${referenceId.substring(0, 4)}`);
+    if (referenceId) return withBill(referenceId);
+    return withBill('SL-????');
   }
   if (type.includes('purchase') || type.includes('order')) {
     if (purchaseInvoiceNo && !isUUID(purchaseInvoiceNo)) return purchaseInvoiceNo;

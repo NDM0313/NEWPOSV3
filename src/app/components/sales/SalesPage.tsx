@@ -1364,6 +1364,7 @@ export const SalesPage = () => {
             className="text-sm text-blue-400 font-mono font-semibold hover:underline text-left"
           >
             {displayNo}
+            {sale.customerBillRef ? <span className="block text-xs text-muted-foreground">Bill: {sale.customerBillRef}</span> : null}
           </button>
         );
       }
