@@ -23,7 +23,18 @@ AS $$
   SELECT p_company IS NOT DISTINCT FROM public.get_user_company_id();
 $$;
 
-CREATE TABLE IF NOT EXISTS public.erp_rls_policy_snapshot (
+CREATE SCHEMA IF NOT EXISTS erp_repair;
+REVOKE ALL ON SCHEMA erp_repair FROM PUBLIC;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON SCHEMA erp_repair FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON SCHEMA erp_repair FROM authenticated';
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS erp_repair.erp_rls_policy_snapshot (
   schemaname text NOT NULL,
   tablename text NOT NULL,
   policyname text NOT NULL,
@@ -35,9 +46,19 @@ CREATE TABLE IF NOT EXISTS public.erp_rls_policy_snapshot (
   captured_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (schemaname, tablename, policyname)
 );
-DELETE FROM public.erp_rls_policy_snapshot
+REVOKE ALL ON TABLE erp_repair.erp_rls_policy_snapshot FROM PUBLIC;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON TABLE erp_repair.erp_rls_policy_snapshot FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON TABLE erp_repair.erp_rls_policy_snapshot FROM authenticated';
+  END IF;
+END $$;
+DELETE FROM erp_repair.erp_rls_policy_snapshot
 WHERE schemaname = 'public' AND tablename = 'sale_returns';
-INSERT INTO public.erp_rls_policy_snapshot (schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check)
+INSERT INTO erp_repair.erp_rls_policy_snapshot (schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check)
 SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
 FROM pg_policies
 WHERE schemaname = 'public' AND tablename = 'sale_returns';
@@ -47,13 +68,13 @@ DECLARE
   r record;
   v_n int;
 BEGIN
-  SELECT COUNT(*) INTO v_n FROM public.erp_rls_policy_snapshot WHERE tablename = 'sale_returns';
+  SELECT COUNT(*) INTO v_n FROM erp_repair.erp_rls_policy_snapshot WHERE tablename = 'sale_returns';
   IF v_n = 0 THEN
     RAISE EXCEPTION 'STOP: sale_returns has no policy to snapshot; refusing to replace an empty policy set';
   END IF;
   FOR r IN
     SELECT policyname AS name
-    FROM public.erp_rls_policy_snapshot
+    FROM erp_repair.erp_rls_policy_snapshot
     WHERE tablename = 'sale_returns'
       AND (COALESCE(qual, '') || COALESCE(with_check, '')) LIKE '%users.id%'
       AND (COALESCE(qual, '') || COALESCE(with_check, '')) LIKE '%auth.uid()%'

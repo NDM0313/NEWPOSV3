@@ -1,4 +1,4 @@
--- Run only after 05_three_item_verify shows the three movements.
+-- Run only after 05 shows the 2-item or 3-item movements.
 -- Sets inventory_balance, products.current_stock, and product_variations.stock
 -- for the repaired product, variation, and branch rows only.
 -- Snapshots those values first. Undo with 11_cache_rollback.sql.
@@ -20,8 +20,12 @@ BEGIN
     'c0312258-0246-4000-a001-3f3a3556f41c',
     'c0320336-b109-4000-a001-ed87de3ba322'
   );
-  IF v_n <> 3 THEN
-    RAISE EXCEPTION 'STOP: cache repair requires the three movements first';
+  IF v_n NOT IN (2, 3) THEN
+    RAISE EXCEPTION 'STOP: cache repair requires the 2-item or 3-item movements, found %', v_n;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM stock_movements WHERE id = 'c0312258-0246-4000-a001-3f3a3556f41c')
+     OR NOT EXISTS (SELECT 1 FROM stock_movements WHERE id = 'c0320336-b109-4000-a001-ed87de3ba322') THEN
+    RAISE EXCEPTION 'STOP: SL-0031 or SL-0032 movement is missing';
   END IF;
 END $$;
 
@@ -34,7 +38,18 @@ WHERE sm.id IN (
   'c0320336-b109-4000-a001-ed87de3ba322'
 );
 
-CREATE TABLE IF NOT EXISTS public.stock_repair_20261212_cache_snapshot (
+CREATE SCHEMA IF NOT EXISTS erp_repair;
+REVOKE ALL ON SCHEMA erp_repair FROM PUBLIC;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON SCHEMA erp_repair FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON SCHEMA erp_repair FROM authenticated';
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS erp_repair.stock_repair_20261212_cache_snapshot (
   source text NOT NULL,
   row_key text NOT NULL,
   product_id uuid,
@@ -46,19 +61,29 @@ CREATE TABLE IF NOT EXISTS public.stock_repair_20261212_cache_snapshot (
   captured_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (source, row_key)
 );
-DELETE FROM public.stock_repair_20261212_cache_snapshot;
+REVOKE ALL ON TABLE erp_repair.stock_repair_20261212_cache_snapshot FROM PUBLIC;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON TABLE erp_repair.stock_repair_20261212_cache_snapshot FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON TABLE erp_repair.stock_repair_20261212_cache_snapshot FROM authenticated';
+  END IF;
+END $$;
+DELETE FROM erp_repair.stock_repair_20261212_cache_snapshot;
 
-INSERT INTO public.stock_repair_20261212_cache_snapshot (source, row_key, product_id, qty)
+INSERT INTO erp_repair.stock_repair_20261212_cache_snapshot (source, row_key, product_id, qty)
 SELECT 'products.current_stock', p.id::text, p.id, p.current_stock
 FROM products p
 WHERE p.id IN (SELECT product_id FROM stock_repair_affected);
 
-INSERT INTO public.stock_repair_20261212_cache_snapshot (source, row_key, product_id, variation_id, qty)
+INSERT INTO erp_repair.stock_repair_20261212_cache_snapshot (source, row_key, product_id, variation_id, qty)
 SELECT 'product_variations.stock', v.id::text, v.product_id, v.id, v.stock
 FROM product_variations v
 WHERE v.id IN (SELECT variation_id FROM stock_repair_affected WHERE variation_id IS NOT NULL);
 
-INSERT INTO public.stock_repair_20261212_cache_snapshot (source, row_key, product_id, branch_id, qty, boxes, pieces)
+INSERT INTO erp_repair.stock_repair_20261212_cache_snapshot (source, row_key, product_id, branch_id, qty, boxes, pieces)
 SELECT 'inventory_balance', ib.id::text, ib.product_id, ib.branch_id, ib.qty, ib.boxes, ib.pieces
 FROM inventory_balance ib
 JOIN stock_repair_affected a

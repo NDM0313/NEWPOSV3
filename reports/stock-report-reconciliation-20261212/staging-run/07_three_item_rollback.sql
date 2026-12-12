@@ -10,7 +10,7 @@ SELECT CASE WHEN :'ALLOW_THREE_ITEM_ROLLBACK' = 'yes' THEN 1 ELSE 1 / 0 END;
 BEGIN;
 DO $$
 BEGIN
-  IF to_regclass('public.stock_repair_20261212_balance_snapshot') IS NULL THEN
+  IF to_regclass('erp_repair.stock_repair_20261212_balance_snapshot') IS NULL THEN
     RAISE EXCEPTION 'STOP: 04 balance snapshot is missing; refusing to delete movements';
   END IF;
 END $$;
@@ -25,25 +25,25 @@ AND notes LIKE 'repair_run:CKPT-20261212-STOCK-36 sale_item:%';
 -- Triggers on that delete move balances again. Put back the pre-insert snapshot from 04.
 UPDATE products p
 SET current_stock = s.qty
-FROM public.stock_repair_20261212_balance_snapshot s
+FROM erp_repair.stock_repair_20261212_balance_snapshot s
 WHERE s.source = 'products.current_stock' AND p.id = s.product_id;
 
 UPDATE product_variations v
 SET stock = s.qty
-FROM public.stock_repair_20261212_balance_snapshot s
+FROM erp_repair.stock_repair_20261212_balance_snapshot s
 WHERE s.source = 'product_variations.stock' AND v.id = s.variation_id;
 
 UPDATE inventory_balance ib
 SET qty = s.qty,
     boxes = s.boxes,
     pieces = s.pieces
-FROM public.stock_repair_20261212_balance_snapshot s
+FROM erp_repair.stock_repair_20261212_balance_snapshot s
 WHERE s.source = 'inventory_balance' AND ib.id::text = s.row_key;
 
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM public.stock_repair_20261212_balance_snapshot
+    SELECT 1 FROM erp_repair.stock_repair_20261212_balance_snapshot
     WHERE source = 'products.current_stock'
   ) THEN
     RAISE EXCEPTION 'STOP: 04 balance snapshot is missing; balances were not restored';

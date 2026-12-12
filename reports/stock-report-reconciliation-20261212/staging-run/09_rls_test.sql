@@ -66,7 +66,7 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
-    SELECT 1 FROM public.erp_rls_policy_snapshot WHERE tablename = 'sale_returns'
+    SELECT 1 FROM erp_repair.erp_rls_policy_snapshot WHERE tablename = 'sale_returns'
   ) THEN
     RAISE EXCEPTION 'original sale_returns policy was not captured';
   END IF;

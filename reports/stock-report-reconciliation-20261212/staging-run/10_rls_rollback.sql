@@ -16,7 +16,7 @@ DECLARE
   v_sql text;
   v_n int;
 BEGIN
-  SELECT COUNT(*) INTO v_n FROM public.erp_rls_policy_snapshot WHERE tablename = 'sale_returns';
+  SELECT COUNT(*) INTO v_n FROM erp_repair.erp_rls_policy_snapshot WHERE tablename = 'sale_returns';
   IF v_n = 0 THEN
     RAISE EXCEPTION 'STOP: no captured sale_returns policy; refusing to leave the table without its original policy';
   END IF;
@@ -25,7 +25,7 @@ BEGIN
   DROP POLICY IF EXISTS sale_returns_select_auth_user ON public.sale_returns;
 
   FOR r IN
-    SELECT * FROM public.erp_rls_policy_snapshot WHERE tablename = 'sale_returns'
+    SELECT * FROM erp_repair.erp_rls_policy_snapshot WHERE tablename = 'sale_returns'
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS %I ON public.sale_returns', r.policyname);
     SELECT string_agg(quote_ident(x::text), ', ') INTO v_roles FROM unnest(r.roles) AS x;
