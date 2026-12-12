@@ -14,14 +14,14 @@ The production backup is one crontab job. Do not add another.
 
 ## What a successful 03:00 run proves
 
-The log line proves `pg_dump -Fc` of `supabase-db`, `evolution`, `chatwoot`, and `erp_core` finished and the tar was uploaded. It does not prove:
+The log line proves `pg_dump -Fc` of `supabase-db`, `evolution`, `chatwoot`, and `erp_core` finished and the tar was uploaded.
 
-- the archive can be restored
-- roles and ACLs are inside it (`pg_dumpall --roles-only` was not seen)
+The 2026-12-13 throwaway restore proved the Supabase database inside `erp_backup_20261212_030001.tar.gz` can be restored. sha256 `9f0eab3660b161fe57ca600f612938853deba0d5cc56e910e2e04ddfc8fd1509`, size 1,826,244,493 bytes. Path `bunny-backups:daily/`. It did not prove:
+
+- custom roles `n8n_ig_migration` and `n8n_evo_mirror` are inside it (they are not; four `din_ops` policies would be lost)
 - Supabase Storage files are inside it (they are not)
-- the env files in the tar are safe to copy (they contain secrets; transport is FTP; no encryption step was seen)
-
-Checksum of `erp_backup_20261212_030001.tar.gz` was not in the audit. Do not invent one.
+- the env files in the tar are safe to copy (they contain secrets; transport is FTP; no encryption step was seen; they were not extracted)
+- `erp_core` foreign keys all load (16 source orphan rows)
 
 ## PITR
 
@@ -37,8 +37,8 @@ Exact steps are in `docs/safety/DINESERVER_BACKUP_RUNBOOK.md` and `scripts/safet
 
 The four approvals still open:
 
-1. Restore the newest Bunny archive into a throwaway Postgres 17.6 container on dinserver. Do not use the `erp-db` stack.
-2. Add `pg_dumpall --roles-only` and the ERP-critical storage buckets to the existing script, before rclone, still one cron.
+1. Restore drill of `erp_backup_20261212_030001.tar.gz`: done, database PASS. Do not repeat it without a new approval.
+2. Add `pg_dumpall --roles-only` and the ERP-critical storage buckets to the existing script, before rclone, still one cron. Also recreate `ensure_rls` when restoring as `supabase_admin`, or restore as `postgres`.
 3. Encrypt the tar before FTP upload. The key stays out of the archive.
 4. Change Bunny retention only after the owner accepts 14 daily / 8 weekly / 6 monthly. Live retention stays 7 / 4 / 3.
 

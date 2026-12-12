@@ -4,38 +4,15 @@ Audit: 2026-12-13 00:08 PKT, read-only. Do not run this runbook until the owner 
 
 The only backup job is `/home/ndm313/m70q/scripts/daily_backup.sh` at 03:00. Extend that file. Do not add a crontab line.
 
-## Step A — restore drill (not run)
+## Step A — restore drill (passed 2026-12-13)
 
-Goal: prove `erp_backup_20261212_030001.tar.gz` (1.8 GB on `bunny-backups`) restores. `backup.log` success is not that proof.
+Owner-approved. Run 00:12–00:32 PKT. Throwaway container `restore-test-20261212T191248Z`, image `supabase/postgres:17.6.1.136`, `--network none`, no published ports, no live mounts. Work directory removed afterward. Live containers were unchanged. Disk free stayed 67 GB.
 
-Guards:
+Archive: `bunny-backups:daily/erp_backup_20261212_030001.tar.gz`, 1,826,244,493 bytes, sha256 `9f0eab3660b161fe57ca600f612938853deba0d5cc56e910e2e04ddfc8fd1509`. Bunny FTP has no checksum; the size matched and `pg_restore` parsed the dumps. Download needed `rclone --multi-thread-streams 0` because Bunny FTP rejects REST. Env files were not extracted.
 
-- Work under `/home/ndm313/m70q/restore-throwaway/`, a new directory.
-- Container name `erp-restore-throwaway`, image `postgres:17.6`, publish `127.0.0.1:55432` only. Do not bind `0.0.0.0` and do not use 5432, 5433, 5434, or 6543.
-- Do not `docker stop` or `docker restart` any existing container.
-- Do not restore into `supabase-db`, `erp_core`, or the `erp-db` stack. That stack's gateway already reaches production storage.
-- Delete the throwaway container and directory at the end. Do not delete `/home/ndm313/m70q/backups` (154 GB) or the storage volume.
+`dumps/supabase.dump` (sha256 `a82d31e815721bbc95727b1871292c0349a94c39a2437a9e8a7e758035dcc784`) restored into database `restored`. Public, auth, and storage object counts matched live. As-of the dump (2026-12-11 22:00:01 UTC), row counts and the trial balance matched live exactly. Restored trial balance difference was 0.00. DIN CHINA stock at the dump was 0014 = 37,209.27 and 0003-3 = 1,284.80; live now is 30,988.67 and 733.50, and the difference is post-backup movement, not restore loss.
 
-Commands, for the owner on dinserver after approval:
-
-```bash
-mkdir -p /home/ndm313/m70q/restore-throwaway
-cd /home/ndm313/m70q/restore-throwaway
-rclone copy bunny-backups:erp_backup_20261212_030001.tar.gz .
-tar -tzf erp_backup_20261212_030001.tar.gz | head
-# Unpack only the supabase-db custom dump. Do not source any env file from the archive.
-docker run -d --name erp-restore-throwaway \
-  -p 127.0.0.1:55432:5432 \
-  -e POSTGRES_PASSWORD=throwaway-not-prod \
-  postgres:17.6
-pg_restore -h 127.0.0.1 -p 55432 -U postgres -d postgres --no-owner --exit-on-error ./supabase-db.dump
-# Then: schemas exist, stock_movements and journal_entry_lines counts are non-zero,
-# journal debits equal credits, companies and stock_movements share company ids.
-docker rm -f erp-restore-throwaway
-rm -rf /home/ndm313/m70q/restore-throwaway
-```
-
-The dump filename inside the tar was not opened in the audit. If it is not `supabase-db.dump`, stop and record the real name. Do not guess. Record sha256 of the tar before `pg_restore`. That checksum is still unknown.
+Full notes: `RESTORE_TEST_20261213.md`. Do not repeat the drill unless the owner asks. A later drill must keep `--network none`, must not publish a port, must not mount live files, and must download with `rclone --multi-thread-streams 0`. Restore the Supabase dump as `postgres`, or recreate `ensure_rls` afterward. The passing run used `supabase_admin`, which skipped that event trigger.
 
 ## Step B — roles and ERP storage inside the same script (not enabled)
 
@@ -61,6 +38,14 @@ The tar contains env files and is uploaded over FTP with no encryption step. Bef
 
 Bunny is 7 daily / 4 weekly / 3 monthly. Do not change that lifecycle from this branch. Local files are deleted after upload, so a longer local retention is not what the cron does today. The 154 GB in `/home/ndm313/m70q/backups` is a separate tree. Do not prune it from here.
 
+## Step E — restore caveats confirmed by the drill (not fixed)
+
+These need a separate approval. Do not edit the live script or the live database for them yet.
+
+- Custom roles `n8n_ig_migration` and `n8n_evo_mirror` are not in the dump. Four RLS policies and their grants on `din_ops` would be lost until those roles are recreated. `supabase_realtime_admin` and `supabase_functions_admin` are created by the platform init scripts.
+- Event trigger `ensure_rls` did not restore under `supabase_admin` because `public.rls_auto_enable` is owned by `postgres`. Restore as `postgres`, or recreate the trigger after the load. This is not missing table data.
+- `erp_core.dump` restored 125 tables and then failed 16 foreign keys because the source database already has orphan rows. Not investigated. Unrelated to the Supabase `postgres` database.
+
 ## After any approved step
 
-Write the result into `docs/safety/checkpoints/` : archive name, sha256, size, restore database name, and whether roles and the critical buckets were present. Until Step A passes, production restore status stays `not verified`.
+Write the result into `docs/safety/checkpoints/`: archive name, sha256, size, restore database name, and whether roles and the critical buckets were present. The 2026-12-13 database restore is PASS. Storage files and the custom roles are still not in the backup.

@@ -9,13 +9,13 @@
 - Candidate SHA: this branch, not deployed
 - DB environment: dinserver `supabase-db`, Postgres 17.6, compose `/home/ndm313/m70q/supabase/docker`. `postgres` database 334 MB. Local rehearsal name remains `stock_report_repair_rehearsal` and is not this server.
 - Applied migration versions on production: not read. Schema fingerprint: not taken.
-- Backup location / checksum / size: Bunny remote `bunny-backups`, file `erp_backup_20261212_030001.tar.gz`, 1.8 GB, produced by `/home/ndm313/m70q/scripts/daily_backup.sh`. Checksum was not in the audit. Local copy is deleted after FTP upload. `backup.log` success daily since 2025-10-09.
-- Restore verification: not verified. No restore test of that archive was found. The synthetic rehearsal restore does not count.
+- Backup location / checksum / size: `bunny-backups:daily/erp_backup_20261212_030001.tar.gz`, 1,826,244,493 bytes, sha256 `9f0eab3660b161fe57ca600f612938853deba0d5cc56e910e2e04ddfc8fd1509`. Dump time 2026-12-11 22:00:01 UTC. Produced by `/home/ndm313/m70q/scripts/daily_backup.sh`. `dumps/supabase.dump` sha256 `a82d31e815721bbc95727b1871292c0349a94c39a2437a9e8a7e758035dcc784`.
+- Restore verification: PASS, 2026-12-13 00:12–00:32 PKT, throwaway container with `--network none`, image `supabase/postgres:17.6.1.136`. Database `restored` matched live schema counts and as-of row counts. Trial balance diff 0.00. Throwaway container, volume, and work directory were removed. Live containers were unchanged. See `docs/safety/RESTORE_TEST_20261213.md`.
 - App config version: env files are packed inside the archive. Values are not copied here.
 - Storage backup refs: daily archive does not include `/home/ndm313/m70q/supabase/docker/volumes/storage` (7.7 GB, 13,383 objects). Last storage tarballs: 2025-10-09 (2.4 GB) and 2025-11-21 `erp_critical_media_buckets` (373 MB).
 - Affected modules: stock report, sale stock posting, safety docs
 - Rollback: frontend SHA above; posting function is not on production; three-item repair has 05_rollback.sql and was not applied to production
-- Approval: not approved for any production gate
+- Approval: restore test only. Production gates 1–5 stay closed. Follow-up backup gaps (roles, `ensure_rls`, storage files, PITR, `erp_core` FK orphans) are not approved.
 - PITR: not available. `archive_mode` off, no `archive_command`, `wal_level=logical`, 0 replication slots. RPO about 24 hours.
 - Bunny retention in force: 7 daily / 4 weekly / 3 monthly. Not changed.
 - Staging stack `/home/ndm313/m70q/stacks/erp-db` is not isolated from production.

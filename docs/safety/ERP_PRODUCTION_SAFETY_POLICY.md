@@ -58,7 +58,7 @@ Live Bunny retention is 7 daily / 4 weekly / 3 monthly. A longer window (14 / 8 
 - Production merge, deploy, migration apply, data repair, crontab edits, and backup-script edits each need their own approval.
 - Do not upload private dumps or production data anywhere.
 - Do not restore over production, and do not restart production services.
-- `pg_dump` exit 0 is not a verified restore. No restore test of the Bunny archives was found.
+- `pg_dump` exit 0 is not a verified restore. The 2026-12-13 throwaway restore of `erp_backup_20261212_030001.tar.gz` is verified. See `RESTORE_TEST_20261213.md`. Roles, storage files, PITR, the `ensure_rls` trigger, and the `erp_core` orphan rows remain separate approvals.
 - A full-database restore is disaster recovery. If newer transactions exist, stop.
 - Never disable RLS, constraints, triggers, or guards to make a report match.
 - The IBRAHIM repair, the supplier/account guard migration, and party-role consolidation stay as they are.
