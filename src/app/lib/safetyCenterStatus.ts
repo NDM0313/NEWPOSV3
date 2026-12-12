@@ -22,7 +22,7 @@ export const SAFETY_CENTER_FACTS: SafetyFact[] = [
     value: 'PASS, 2026-12-13 00:12–00:32 PKT. Throwaway container, network none, image supabase/postgres:17.6.1.136. Schema counts matched. Trial balance diff 0.00. As-of dump counts matched live. Container removed. Live unchanged.',
     state: 'verified',
   },
-  { label: 'Encryption', value: 'No encryption step. Archive contains env files. Transport is FTP. Files were not extracted in the test.', state: 'risk' },
+  { label: 'Encryption', value: 'No encryption in daily_backup.sh. gpg 2.4.8 is installed. age and restic are not. Plaintext env files are in the Bunny archives. Not enabled.', state: 'risk' },
   {
     label: 'Roles',
     value: 'Custom roles n8n_ig_migration and n8n_evo_mirror are not in the dump. Four din_ops policies would be lost. supabase_realtime_admin and supabase_functions_admin come from platform init. Follow-up not approved.',
@@ -45,9 +45,9 @@ export const SAFETY_CENTER_FACTS: SafetyFact[] = [
     state: 'not_approved',
   },
   { label: 'Disk', value: '67 GB free before and after the restore. Volume group has no free space.', state: 'verified' },
-  { label: 'Bunny retention', value: '7 daily / 4 weekly / 3 monthly. Not changed.', state: 'verified' },
-  { label: 'Real-auth staging', value: 'Missing. The erp-db stack routes storage and REST at production. It is not a staging pass.', state: 'not_approved' },
-  { label: 'Listening ports', value: 'DB and admin ports bind 0.0.0.0 and ufw is inactive. Noted only. Not changed.', state: 'risk' },
+  { label: 'Bunny retention', value: 'Dailies 7 days, Sunday weeklies 28 days, 1st-of-month copies 90 days. Not changed.', state: 'verified' },
+  { label: 'Real-auth staging', value: 'Missing. erp-stage gateway is on the production network, holds the production service_role key, and proxies storage to production. Do not use it.', state: 'not_approved' },
+  { label: 'Listening ports', value: '5432, 6543, 5433, 5434, 54323, 8000, 9000, 5678 and others bind all interfaces. ufw is inactive. Exposed to the home LAN. Outside test inconclusive. Not changed.', state: 'risk' },
   { label: 'Checkpoint', value: 'CKPT-20261212-STOCK-36', state: 'verified' },
   { label: 'Production gates', value: 'All closed. Inventory verdict stays blocked without real-auth staging.', state: 'not_approved' },
 ];

@@ -9,13 +9,13 @@
 | 3 | Backup encryption | BLOCKED. Plan only. Existing readable backups are kept. |
 | 4 | Attachment backup | BLOCKED. Daily archive has `storage.objects` metadata, not the files. |
 | 5 | Role and RLS recovery | PARTIAL. Platform roles come from init. `n8n_ig_migration` and `n8n_evo_mirror` and four policies do not. `ensure_rls` needs a `postgres` restore or a recreate. |
-| 6 | Network security | BLOCKED. Ports bind `0.0.0.0` and ufw is inactive. Outside exposure is `PENDING`. Firewall is not enabled. |
+| 6 | Network security | BLOCKED. Database and admin ports are open on the home LAN. ufw is inactive. An outside test was inconclusive. The `erp-stage` gateway can sign production storage. Firewall is not enabled. |
 | 7 | Isolated real-auth staging | BLOCKED. Compose is written and not started. The `erp-db` stack is not isolated. |
 | 8 | Inventory core integration | PARTIAL. Stock report and the quantity-gap posting function are in this branch. Not every screen is proven, and nothing is deployed. |
 | 9 | Historical repair readiness | PARTIAL. The three-item package rehearsed on `stock_report_repair_rehearsal` and refuses every other database. Not run on production. The 80 grain mismatches are not in it. |
 | 10 | Cache repair readiness | BLOCKED. Separate from the movement repair. Not run. |
 
-Server facts still marked `PENDING` in `docs/safety/BACKUP_HARDENING_PLAN.md` wait for the owner's read-only checks. They are not filled with guesses.
+The 2026-12-13 00:46 PKT server pass is now in `docs/safety/BACKUP_HARDENING_PLAN.md`: 269 backup-folder entries and about 160 GB, of which about 135 GB is Studio build output; Bunny retention is 7 days, Sunday weeklies 28 days, and month-start copies 90 days; `gpg` is installed and `age` is not; 12 storage buckets with two file/record mismatches. No deletion and no firewall change was made.
 
 Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend SHA on record is `fdd3c17dae920b9947778f2e68ec508b78594905`.
 

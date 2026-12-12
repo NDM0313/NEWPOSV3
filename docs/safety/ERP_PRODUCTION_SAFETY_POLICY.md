@@ -19,7 +19,7 @@ What the live job does:
 - `backup.log` shows success every day since 2025-10-09.
 - Newest archive at audit time: `erp_backup_20261212_030001.tar.gz`, 1.8 GB.
 - Uploads with rclone remote `bunny-backups` (Bunny Storage over FTP) and deletes the local copy after upload.
-- Bunny retention is 7 daily, 4 weekly, 3 monthly.
+- Bunny retention is dailies for 7 days, Sunday weeklies for 28 days, and 1st-of-month copies for 90 days.
 - Older B2 buckets stopped on 2025-10-20.
 
 No encryption step was seen. The archives contain env files, so they contain secrets, and the transport is FTP. Do not copy those archives into git or into chat.
@@ -51,7 +51,7 @@ Monitoring already present: uptime-kuma, portainer, sbmonitor, dinserver-monitor
 
 ## Retention proposal (not activated)
 
-Live Bunny retention is 7 daily / 4 weekly / 3 monthly. A longer window (14 / 8 / 6) and encryption need owner approval on the existing job. Do not change the Bunny lifecycle, the crontab, or `daily_backup.sh` from this repository.
+Live Bunny retention is 7 days, 28 days, and 90 days as above. A longer window and encryption need owner approval on the existing job. Do not change the Bunny lifecycle, the crontab, or `daily_backup.sh` from this repository.
 
 ## Rules
 

@@ -19,7 +19,7 @@ A second compose project, name `erp-isolated-staging`, file `deploy/isolated-sta
 
 ## Capacity
 
-`PENDING: CPU, RAM, and disk during the 03:00 backup.` The last audit had 19 GB RAM available and 67 GB disk free, with no free volume-group extents. The stack asks for about 4 GB RAM and 10 GB disk. If the pending load check shows the host is full during backup, put this stack on another machine instead of dinserver.
+Measured 2026-12-13 00:46 PKT: 12 CPUs, load about 0.5 to 0.9, 19 GiB RAM available, swap already 3.6 of 4.0 GiB used, 67 GB disk free, disk I/O idle. The last full backup took 10 to 12 minutes. This stack asks for about 3 GB of container limits and a new disk volume. That fits the free RAM and the 20 GB disk reserve. Do not start it while swap stays this full, and do not start it during the 03:00 backup. A separate machine is not required on these numbers. The existing `erp-stage` stack is not a substitute: its gateway holds the production `service_role` key and can sign production storage.
 
 ## Proof it cannot reach production
 

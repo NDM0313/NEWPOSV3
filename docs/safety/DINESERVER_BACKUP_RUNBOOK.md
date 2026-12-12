@@ -36,7 +36,7 @@ The tar contains env files and is uploaded over FTP with no encryption step. Bef
 
 ## Step D — retention (not enabled)
 
-Bunny is 7 daily / 4 weekly / 3 monthly. Do not change that lifecycle from this branch. Local files are deleted after upload, so a longer local retention is not what the cron does today. The 154 GB in `/home/ndm313/m70q/backups` is a separate tree. Do not prune it from here.
+Bunny keeps dailies 7 days, Sunday weeklies 28 days, and 1st-of-month copies 90 days. Do not change that lifecycle from this branch. The local archive is deleted after upload. `/home/ndm313/m70q/backups` is a separate tree of about 160 GB and is not on Bunny. Do not prune it from here.
 
 ## Step E — restore caveats confirmed by the drill (not fixed)
 
