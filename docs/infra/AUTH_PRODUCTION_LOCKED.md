@@ -16,7 +16,9 @@ This document defines the **canonical** way Supabase keys reach the Din Couture 
 3. [`deploy/add-kong-cors-erp-origin.sh`](../../deploy/add-kong-cors-erp-origin.sh) — Kong `kong.yml` CORS: **`https://erp.dincouture.pk`** plus **Capacitor / localhost** WebView origins (`capacitor://localhost`, `ionic://localhost`, `http://localhost`, etc.).
 4. [`deploy/write-erp-env-from-supabase-docker-env.sh`](../../deploy/write-erp-env-from-supabase-docker-env.sh) — **Only** script that writes `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_DISABLE_REALTIME` into **`NEWPOSV3/.env.production`** and **`erp-mobile-app/.env.production`**, by **reading anon from the Supabase docker `.env` file** (not `docker exec` Kong).
 
-[`deploy/deploy.sh`](../../deploy/deploy.sh) orchestrates **once per full deploy**: (1) storage JWT fix → (2) Kong domain / GoTrue URLs → (3) Kong CORS → (4) `write-erp-env-from-supabase-docker-env.sh` → verify → Docker `build --no-cache erp` → `up`.
+[`deploy/deploy.sh`](../../deploy/deploy.sh) is the **manual** full repair path: (1) storage JWT fix → (2) Kong domain / GoTrue URLs → (3) Kong CORS → (4) `write-erp-env-from-supabase-docker-env.sh` → verify → Docker build on the VPS → `up`. It still recreates Kong/Studio/Storage and restarts Auth/Rest. Do not use it for a frontend-only release.
+
+**Automatic frontend deploy** ([`.github/workflows/deploy-vps.yml`](../../.github/workflows/deploy-vps.yml)) builds the nginx image in GitHub Actions and runs only [`deploy/ship-frontend.sh`](../../deploy/ship-frontend.sh) on the VPS (`erp-frontend` on port 3001, `/` and `/m`). It does **not** call `fix-supabase-storage-jwt.sh` or recreate Supabase containers. `deploy/gen-jwt-keys.cjs` signs anon and service_role with **fixed** `iat`/`exp`, so a manual regeneration from an unchanged `JWT_SECRET` rewrites the same JWT bytes; the recreate of Kong is still a restart, which is why frontend deploys skip it.
 
 ## Client runtime (locked behavior)
 

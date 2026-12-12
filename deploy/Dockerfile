@@ -15,9 +15,12 @@ ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
 ENV VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
 ENV VITE_DISABLE_REALTIME=$VITE_DISABLE_REALTIME
 ENV VITE_BUILD_COMMIT=$VITE_BUILD_COMMIT
-# Cap the Vite heap so a memory spike fails this step instead of the kernel
-# killing BuildKit (which surfaces as "Canceled: context canceled").
-ENV NODE_OPTIONS=--max-old-space-size=3072
+# The VPS web Vite build dies around chunk render with
+# "Canceled: context canceled" (exit 255) while it is the only build running.
+# Sourcemaps and compressed-size reporting are the heavy part; skip them here.
+# Keep the heap under what a small VPS can spare once Supabase is already up.
+ENV DOCKER_BUILD=1
+ENV NODE_OPTIONS=--max-old-space-size=2048
 RUN npm run build
 
 # Stage 2: Build mobile PWA

@@ -1,26 +1,59 @@
-# Auto-deploy to VPS on push to main or before-mobile-replace
+# Frontend deploy.
 #
-# GitHub → Settings → Secrets and variables → Actions:
-#   VPS_SSH_KEY = full private key (-----BEGIN … through … END-----)
-#   Optional: SSH_PRIVATE_KEY (same key if VPS_SSH_KEY name was wrong)
+# Pull requests and a manual run with "deploy" left off only build the nginx
+# image (placeholder Vite args). They do not SSH.
 #
-name: Deploy to VPS
+# Push to main (or a manual run with deploy enabled):
+#   1. Build web + /m in GitHub Actions.
+#   2. docker save | ssh docker load
+#   3. Recreate only the erp-frontend container (port 3001, / and /m).
+# Supabase JWT regeneration, Kong, Studio, Storage, Auth, and Rest are not touched.
+#
+# Build-time Vite values, in order:
+#   - Repository secrets VITE_SUPABASE_ANON_KEY, and optional
+#     VITE_SUPABASE_URL, VITE_SUPABASE_URL_MOBILE, VITE_DISABLE_REALTIME
+#   - Otherwise the existing /root/NEWPOSV3/.env.production on the VPS
+#     (copied, not rewritten). Known deploy secret: VPS_SSH_KEY (or SSH_PRIVATE_KEY).
+
+name: Deploy frontend
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
       - before-mobile-replace
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Ship the image to the VPS and restart only erp-frontend
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-frontend-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build-frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
-      DEPLOY_BRANCH: ${{ github.ref_name }}
+      SHOULD_SHIP: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy) }}
+      DEPLOY_REF: ${{ github.ref_name }}
+      VPS_HOST: 72.62.254.176
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Prepare SSH key file
         id: sshkey
+        if: env.SHOULD_SHIP == 'true'
         run: |
           set -euo pipefail
           KEY="${VPS_KEY_MAIN:-}"
@@ -37,33 +70,118 @@ jobs:
           VPS_KEY_MAIN: ${{ secrets.VPS_SSH_KEY }}
           VPS_KEY_ALT: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      - name: Validate key (no secret printed)
+      - name: Detect optional Vite secrets
+        id: vite_secret
+        if: env.SHOULD_SHIP == 'true'
+        env:
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
-          KEYFILE="${{ steps.sshkey.outputs.keyfile }}"
-          ssh-keygen -y -f "$KEYFILE" > /dev/null
-          echo "Private key parses OK."
-          echo "Deploy key fingerprint (compare to root@VPS ~/.ssh/authorized_keys):"
-          ssh-keygen -lf "$KEYFILE"
+          if [ -n "${VITE_SUPABASE_ANON_KEY:-}" ]; then
+            echo "has_anon=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_anon=false" >> "$GITHUB_OUTPUT"
+            echo "No VITE_SUPABASE_ANON_KEY secret. Will copy the existing VPS .env.production."
+          fi
 
-      - name: Deploy to VPS (OpenSSH)
+      - name: Write Vite build env from GitHub secrets
+        if: env.SHOULD_SHIP == 'true' && steps.vite_secret.outputs.has_anon == 'true'
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_URL_MOBILE: ${{ secrets.VITE_SUPABASE_URL_MOBILE }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_DISABLE_REALTIME: ${{ secrets.VITE_DISABLE_REALTIME }}
+        run: |
+          set -euo pipefail
+          umask 077
+          URL="${VITE_SUPABASE_URL:-https://erp.dincouture.pk}"
+          MOBILE="${VITE_SUPABASE_URL_MOBILE:-https://supabase.dincouture.pk}"
+          REALTIME="${VITE_DISABLE_REALTIME:-true}"
+          OUT="${RUNNER_TEMP}/vite-build.env"
+          printf 'VITE_SUPABASE_URL=%s\n' "$URL" > "$OUT"
+          printf 'VITE_SUPABASE_URL_MOBILE=%s\n' "$MOBILE" >> "$OUT"
+          printf 'VITE_SUPABASE_ANON_KEY=%s\n' "$VITE_SUPABASE_ANON_KEY" >> "$OUT"
+          printf 'VITE_DISABLE_REALTIME=%s\n' "$REALTIME" >> "$OUT"
+          echo "::add-mask::$VITE_SUPABASE_ANON_KEY"
+          echo "Vite env source: GitHub secret (anon length ${#VITE_SUPABASE_ANON_KEY}, url $URL, mobile $MOBILE)"
+
+      - name: Copy existing Vite env from the VPS
+        if: env.SHOULD_SHIP == 'true' && steps.vite_secret.outputs.has_anon == 'false'
         env:
           KEYFILE: ${{ steps.sshkey.outputs.keyfile }}
         run: |
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/ssh"
           KNOWN="${RUNNER_TEMP}/ssh/known_hosts"
-          ssh-keyscan -T 10 -p 22 72.62.254.176 >> "$KNOWN" 2>/dev/null || true
-          echo "Deploy branch: ${DEPLOY_BRANCH}"
-          ssh -i "$KEYFILE" \
+          ssh-keyscan -T 10 -p 22 "$VPS_HOST" >> "$KNOWN" 2>/dev/null || true
+          umask 077
+          scp -i "$KEYFILE" \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$KNOWN" \
-            -o ConnectTimeout=30 \
-            -p 22 \
-            root@72.62.254.176 \
-            "set -euo pipefail; export BRANCH='${DEPLOY_BRANCH}'; cd /root/NEWPOSV3; echo \"=== Auto-deploy \$(date -u) ===\"; echo \"  Branch: \$BRANCH\"; git fetch origin \"\$BRANCH\"; git reset --hard \"origin/\$BRANCH\"; bash deploy/deploy.sh; echo \"=== Deploy complete ===\""
+            -P 22 \
+            "root@${VPS_HOST}:/root/NEWPOSV3/.env.production" \
+            "${RUNNER_TEMP}/vps.env.production"
+          python3 deploy/extract-vite-build-env.py \
+            "${RUNNER_TEMP}/vps.env.production" \
+            "${RUNNER_TEMP}/vite-build.env"
+          ANON=$(python3 -c 'from pathlib import Path; t=Path("'"${RUNNER_TEMP}"'/vite-build.env").read_text();
+          print(next(l.split("=",1)[1] for l in t.splitlines() if l.startswith("VITE_SUPABASE_ANON_KEY=")))')
+          echo "::add-mask::$ANON"
+          echo "Vite env source: existing VPS .env.production (not regenerated)"
+
+      - name: Build nginx image
+        env:
+          VITE_BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TAG=erp-frontend:ci
+          if [ "$SHOULD_SHIP" = "true" ]; then
+            args=()
+            while IFS= read -r line; do
+              [ -n "$line" ] || continue
+              args+=(--build-arg "$line")
+            done < "${RUNNER_TEMP}/vite-build.env"
+            args+=(--build-arg "VITE_BUILD_COMMIT=${VITE_BUILD_COMMIT}")
+          else
+            echo "Dry build with placeholder Vite args (no VPS, no secrets)."
+            args=(
+              --build-arg VITE_SUPABASE_URL=https://placeholder.supabase.co
+              --build-arg VITE_SUPABASE_ANON_KEY=placeholder-key
+              --build-arg VITE_SUPABASE_URL_MOBILE=https://supabase.dincouture.pk
+              --build-arg VITE_DISABLE_REALTIME=true
+              --build-arg VITE_BUILD_COMMIT="${VITE_BUILD_COMMIT}"
+            )
+          fi
+          docker build --provenance=false --sbom=false \
+            -f deploy/Dockerfile \
+            -t "$TAG" \
+            "${args[@]}" \
+            .
+          docker image inspect "$TAG" --format 'image={{.Id}} size={{.Size}}'
+
+      - name: Ship image and restart erp only
+        if: env.SHOULD_SHIP == 'true'
+        env:
+          KEYFILE: ${{ steps.sshkey.outputs.keyfile }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/ssh"
+          KNOWN="${RUNNER_TEMP}/ssh/known_hosts"
+          ssh-keyscan -T 10 -p 22 "$VPS_HOST" >> "$KNOWN" 2>/dev/null || true
+          SSH=(ssh -i "$KEYFILE"
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$KNOWN"
+            -o ServerAliveInterval=30
+            -o ServerAliveCountMax=20
+            -o ConnectTimeout=30
+            -p 22
+            "root@${VPS_HOST}")
+          "${SSH[@]}" "set -euo pipefail; cd /root/NEWPOSV3; git fetch origin '$DEPLOY_REF'; git reset --hard 'origin/$DEPLOY_REF'"
+          docker save erp-frontend:ci | gzip -1 | "${SSH[@]}" "gunzip | docker load"
+          "${SSH[@]}" "bash /root/NEWPOSV3/deploy/ship-frontend.sh"
 
       - name: Remove SSH key file
-        if: always()
-        run: rm -f "${{ steps.sshkey.outputs.keyfile }}"
+        if: always() && env.SHOULD_SHIP == 'true'
+        run: rm -f "${{ steps.sshkey.outputs.keyfile }}" "${RUNNER_TEMP}/vps.env.production" "${RUNNER_TEMP}/vite-build.env"

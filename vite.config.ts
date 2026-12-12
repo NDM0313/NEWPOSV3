@@ -12,6 +12,8 @@ function resolveBuildCommit(): string {
 }
 
 const buildCommit = resolveBuildCommit()
+/** Set in deploy/Dockerfile. Sourcemaps and gzip-size reporting blow the VPS Vite heap. */
+const dockerBuild = process.env.DOCKER_BUILD === '1'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -54,7 +56,8 @@ export default defineConfig({
     },
   },
   build: {
-    sourcemap: true,
+    sourcemap: !dockerBuild,
+    reportCompressedSize: !dockerBuild,
     rollupOptions: {
       output: {
         manualChunks: (id) => {
