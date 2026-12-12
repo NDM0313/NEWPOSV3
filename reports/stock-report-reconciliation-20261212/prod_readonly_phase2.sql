@@ -232,13 +232,15 @@ FROM stock_movements sm
 JOIN named n ON n.id = sm.reference_id
 ORDER BY n.invoice_no, sm.created_at, sm.id;
 
--- 6. Final sale lines whose quantity is not matched by signed sale movements
---    for the same sale, product, and variation. Compact exceptions only.
+-- 6. Final sale lines summed per sale, product, and variation, then compared
+--    with movements on that same grain. Split lines on one invoice no longer
+--    each look short. A null variation still will not see a movement posted
+--    on a variation; phase2b classifies that separately.
 WITH china AS (
   SELECT '30bd8592-3384-4f34-899a-f3907e336485'::uuid AS id
 ),
 docs AS (
-  SELECT si.id AS item_id,
+  SELECT MIN(si.id::text) AS item_id,
          s.id AS sale_id,
          s.invoice_no,
          s.status::text AS sale_status,
@@ -246,12 +248,14 @@ docs AS (
          s.created_at AS posted_at,
          si.product_id,
          si.variation_id,
-         si.sku,
-         si.quantity::numeric AS doc_qty
+         MIN(si.sku) AS sku,
+         SUM(si.quantity)::numeric AS doc_qty,
+         COUNT(*)::bigint AS line_count
   FROM sales_items si
   JOIN sales s ON s.id = si.sale_id
   JOIN china c ON c.id = s.company_id
   WHERE lower(s.status::text) = 'final'
+  GROUP BY s.id, s.invoice_no, s.status, s.invoice_date, s.created_at, si.product_id, si.variation_id
 ),
 mov AS (
   SELECT sm.reference_id AS sale_id,
@@ -273,6 +277,7 @@ SELECT 'sale_line_gap' AS section,
        d.product_id::text,
        COALESCE(d.variation_id::text, '') AS variation_id,
        COALESCE(d.sku, '') AS sku,
+       d.line_count,
        ROUND(d.doc_qty, 4) AS document_qty,
        COALESCE(m.signed_qty, 0) AS movement_signed_qty,
        ROUND((d.doc_qty + COALESCE(m.signed_qty, 0))::numeric, 4) AS document_plus_signed,
@@ -292,7 +297,7 @@ WITH china AS (
   SELECT '30bd8592-3384-4f34-899a-f3907e336485'::uuid AS id
 ),
 docs AS (
-  SELECT pi.id AS item_id,
+  SELECT MIN(pi.id::text) AS item_id,
          pu.id AS purchase_id,
          pu.po_no,
          pu.status::text AS purchase_status,
@@ -300,15 +305,17 @@ docs AS (
          pu.created_at AS posted_at,
          pi.product_id,
          pi.variation_id,
-         pi.sku,
-         pi.quantity::numeric AS doc_qty,
-         COALESCE(pi.packing_type, '') AS packing_type,
-         COALESCE(pi.packing_quantity::text, '') AS packing_quantity,
-         COALESCE(pi.packing_unit, '') AS packing_unit
+         MIN(pi.sku) AS sku,
+         SUM(pi.quantity)::numeric AS doc_qty,
+         COUNT(*)::bigint AS line_count,
+         '' AS packing_type,
+         '' AS packing_quantity,
+         '' AS packing_unit
   FROM purchase_items pi
   JOIN purchases pu ON pu.id = pi.purchase_id
   JOIN china c ON c.id = pu.company_id
   WHERE lower(pu.status::text) IN ('final', 'received')
+  GROUP BY pu.id, pu.po_no, pu.status, pu.po_date, pu.created_at, pi.product_id, pi.variation_id
 ),
 mov AS (
   SELECT sm.reference_id AS purchase_id,
@@ -329,6 +336,7 @@ SELECT 'purchase_line_gap' AS section,
        d.product_id::text,
        COALESCE(d.variation_id::text, '') AS document_variation_id,
        COALESCE(d.sku, '') AS sku,
+       d.line_count,
        ROUND(d.doc_qty, 4) AS document_qty,
        COALESCE(m.signed_qty, 0) AS movement_signed_qty,
        d.packing_type,

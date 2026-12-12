@@ -1,0 +1,56 @@
+Production read-only output of prod_readonly_phase2.sql (commit b2b0c081).
+Ran 23:17 PKT Dec 12, 2026. BEGIN READ ONLY + default_transaction_read_only=on. ROLLBACK. No errors.
+Captured at 2026-12-12 18:17:54.944326+00. Database postgres, current_user postgres, transaction_read_only on.
+Operator review: section 6 compared each line with movements for the whole invoice and product. The 12 lines on DC-0008, DC-0009, DC-0012, DC-0016, and SL-0024 are false mismatches. SL-0028 and SL-0031 (SKU 0014) have no stock movement.
+
+===== OUTPUT =====
+BEGIN
+ section | database_name | current_user_name | transaction_read_only |          captured_at
+---------+---------------+-------------------+-----------------------+-------------------------------
+ session | postgres      | postgres          | on                    | 2026-12-12 18:17:54.944326+00
+(1 row)
+
+product_ledger: 31 rows. cache_matches_ledger except:
+  0014 71c8a39d-b31f-458b-801f-34c964fb9cb1 ledger 30988.6700 cache 30709.6700 boxes -1 pieces -210 cache_differs_from_ledger
+  0017-1 b881fbdd-b5c4-4fab-8e4b-5330263b2e42 ledger 901.2500 cache 341.2500 boxes -2 pieces -35 cache_differs_from_ledger
+  0003-3 45e72f65-67aa-48b9-8e3b-2533f543e86b ledger 733.5000 parent -551.3000 variation 1284.8000 cache 733.5000 cache_matches_ledger variation_count 3
+  no_cache_row: CUSTOM-BRIDAL, CUSTOM-CASUAL, CUSTOM-FORMAL, CUSTOM-PARTYWEAR, and every QB-* listed, each with ledger 0 and movement_rows 0.
+
+variation_grain: 14 rows.
+  0003-3 parent -551.3000 (1); 0003-2 -313.8000 (4); 0003-1 -1033.7500 (19); 0003-3 variation df6daa8a 2632.3500 (8)
+  0004 parent -7196.0000 (6); variation 21f76e02 9951.1000 (21)
+  0005 parent -3824.7000 (3); variation d9083f0b 1326.4000 (16)
+  0009 parent -1054.0000 (1); variation 1629567a 902.3000 (5)
+  0014 parent -23194.6800 (18); variation efeec767 54183.3500 (10)
+  0017-1 parent -9013.0000 (7); variation 8126ca49 9914.2500 (33)
+
+named_sale:
+  SL-0028 2ba50783-d861-4bf7-9dd4-ff3faf6d4049 bill 3926 final shipping pending business 2026-11-15 12:35:00+00 posted 2026-11-19 12:37:58.901843+00 branch 92f4184e-ee9b-4b6c-8e76-10ee1d166f55 total 603960.00
+  SL-0031 1d7750af-2ef8-4959-99ca-ad4291495508 bill 3925 final shipping empty business 2026-11-15 14:40:00+00 posted 2026-11-21 14:43:41.66843+00 same branch total 790475.00
+  SL-0037 9735d010-335d-4bee-af71-8286fd6859b7 bill 3941 final business 2026-12-06 00:00:00+00 posted 2026-12-12 11:17:13.952759+00 same branch total 2070000.00
+
+named_sale_line:
+  SL-0028 item 06070a64-770b-4263-92b3-226556ab3f95 product 71c8a39d-b31f-458b-801f-34c964fb9cb1 variation null sku 0014 qty 1725.6000 unit pcs price 350.0000 total 603960.00 packing meters 1725.6 total_pieces 24
+  SL-0031 item 02469151-3a15-4880-bbbc-3f3a3556f41c product 71c8a39d-b31f-458b-801f-34c964fb9cb1 variation null sku 0014 qty 2258.5000 unit pcs price 350.0000 total 790475.00 packing meters 2258.5
+  SL-0037 item fa45a821-f2dd-438a-be0f-0db12caa0843 product b881fbdd-b5c4-4fab-8e4b-5330263b2e42 variation null sku 0017-1 qty 5175.0000 unit piece price 400.0000 total 2070000.00 packing total_boxes 1 total_pieces 11
+
+named_sale_movement: 1 row
+  SL-0037 movement 841bc28c-c258-4ed4-a580-e6a101261213 product b881fbdd-b5c4-4fab-8e4b-5330263b2e42 variation null type sale reference sale 9735d010-335d-4bee-af71-8286fd6859b7 qty -5175.0000 box_change -1 piece_change -11 posted 2026-12-12 11:17:14.885856+00
+  SL-0028 and SL-0031: no movement row.
+
+sale_line_gap: 95 rows from the per-line check. False mismatches (split lines that sum to the movement): DC-0008, DC-0009, DC-0012, DC-0016, SL-0024 (12 lines).
+Confirmed movement_rows 0 on the named invoices: SL-0028, SL-0031. Also SL-0032 item b1094207-be44-429f-bef0-ed87de3ba322 variation df6daa8a-4790-49c4-8820-de568ff9bfd7 sku 0003-3 qty 336.0000 movement_rows 0.
+
+purchase_line_gap: 13 rows, all PO2025/0003 received, posted 2026-06-14 19:48:20.048505+00. Two 0013-4 lines 1568.1000 and 3487.4000 share movement 5055.5000 (false per-line gap). Two 0014 lines 61016.2200 and 3463.8300 show movement 0 on a null variation.
+
+reversal_candidate: 7 rows
+  4f78956a-90ad-43de-9e51-fb45005c7cd8 0005 sale +1055.5000 DC-0017 sale 3767cff5-8080-41f6-8b19-cbbcb18d7523
+  c9c03f41-e2d9-4095-bafa-5632101cea84 0005 sale +2009.8000 DC-0016 sale b9fb32a7-a2e3-4496-8986-8f84a64d38db
+  14268af9-ac62-4b6b-9649-deca4d28c466 0005 sale +759.4000 DC-0056 sale f01e3b48-b517-4f84-88fc-e925c3efb483
+  380f70f1-757d-4207-9f1f-a19b6924de2e 0009 sale +1054.0000 DC-0067 sale eefa04a0-62ad-43b3-82d8-28fba587ab05
+  ac87461c-b7df-4152-9b47-e82f1b14007a 0014 sale +428.0000 DC-0018 sale 27439e2d-781f-47df-84b2-c913a3e8c881
+  e908b01b-756d-4995-b8d1-8dc7ee053f92 0018 sale_return +1.0000
+  f08af132-d3f3-416c-b317-d6c5d6818d96 0018 SALE_CANCELLED +1.0000 SL-0010 cancelled sale 0d2192d8-5bd9-4fa1-9f1b-140c5266ecea
+
+sale returns section: 0 rows
+ROLLBACK

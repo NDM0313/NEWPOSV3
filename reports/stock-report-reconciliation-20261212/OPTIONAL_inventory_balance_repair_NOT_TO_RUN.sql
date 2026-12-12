@@ -1,9 +1,11 @@
--- OPTIONAL cache alignment for three DIN CHINA products. DO NOT RUN.
--- Missing sale movements are NOT inserted here. The 2026-12-12 17:28 UTC read
--- did not return sale line ids for the two real document gaps:
---   0003-3 variation df6daa8a-4790-49c4-8820-de568ff9bfd7  final docs 1915.95 vs movements 1579.95 (missing 336.00)
---   0014 product 71c8a39d-b31f-458b-801f-34c964fb9cb1      final docs 37475.48 vs negative sale movements 33919.38 (missing 3556.10)
--- Inserting stock without those line ids would invent history. The report flags the mismatch instead.
+-- OPTIONAL cache alignment for two DIN CHINA products. DO NOT RUN.
+-- 2026-12-12 18:17 UTC read: 0003-3 has three variations and its cache 733.50
+-- equals the full signed ledger. Do not repair 0003-3.
+-- Confirmed missing stock movements, not inserted by this file:
+--   SL-0028 sale 2ba50783-d861-4bf7-9dd4-ff3faf6d4049 item 06070a64-770b-4263-92b3-226556ab3f95 qty 1725.60
+--   SL-0031 sale 1d7750af-2ef8-4959-99ca-ad4291495508 item 02469151-3a15-4880-bbbc-3f3a3556f41c qty 2258.50
+--   SL-0032 item b1094207-be44-429f-bef0-ed87de3ba322 qty 336.00 on variation 0003-3
+-- Inserting those movements is a separate historical-repair gate.
 -- The stock report does not need this cache update. It reads stock_movements, not inventory_balance.
 -- This file only exists so a later, separate approval can align the cache.
 -- It does not change sales, purchases, stock_movements, or journals.
@@ -12,7 +14,6 @@
 --
 -- Observed 2026-12-12 16:49 UTC (read-only), company DIN CHINA
 -- 30bd8592-3384-4f34-899a-f3907e336485:
---   0003-3  45e72f65-67aa-48b9-8e3b-2533f543e86b  cache 733.50   ledger 2081.05
 --   0014    71c8a39d-b31f-458b-801f-34c964fb9cb1  cache 30709.67 ledger 30988.67
 --   0017-1  b881fbdd-b5c4-4fab-8e4b-5330263b2e42 cache 341.25   ledger 901.25
 -- Nine other listed SKUs already match the signed movement sum.
@@ -42,7 +43,6 @@ SELECT ib.*
 FROM public.inventory_balance ib
 WHERE ib.company_id = '30bd8592-3384-4f34-899a-f3907e336485'
   AND ib.product_id IN (
-    '45e72f65-67aa-48b9-8e3b-2533f543e86b',
     '71c8a39d-b31f-458b-801f-34c964fb9cb1',
     'b881fbdd-b5c4-4fab-8e4b-5330263b2e42'
   )
@@ -58,7 +58,6 @@ DECLARE
 BEGIN
   WITH expected(product_id, ledger_qty) AS (
     VALUES
-      ('45e72f65-67aa-48b9-8e3b-2533f543e86b'::uuid, 2081.05::numeric),
       ('71c8a39d-b31f-458b-801f-34c964fb9cb1'::uuid, 30988.67::numeric),
       ('b881fbdd-b5c4-4fab-8e4b-5330263b2e42'::uuid, 901.25::numeric)
   ),
@@ -84,7 +83,6 @@ BEGIN
       FROM public.inventory_balance ib
       WHERE ib.company_id = '30bd8592-3384-4f34-899a-f3907e336485'
         AND ib.product_id IN (
-          '45e72f65-67aa-48b9-8e3b-2533f543e86b',
           '71c8a39d-b31f-458b-801f-34c964fb9cb1',
           'b881fbdd-b5c4-4fab-8e4b-5330263b2e42'
         )
@@ -104,7 +102,6 @@ FROM (
   FROM public.stock_movements sm
   WHERE sm.company_id = '30bd8592-3384-4f34-899a-f3907e336485'
     AND sm.product_id IN (
-      '45e72f65-67aa-48b9-8e3b-2533f543e86b',
       '71c8a39d-b31f-458b-801f-34c964fb9cb1',
       'b881fbdd-b5c4-4fab-8e4b-5330263b2e42'
     )

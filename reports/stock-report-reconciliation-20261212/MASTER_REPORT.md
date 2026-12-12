@@ -2,21 +2,39 @@
 
 **Verdict: INVENTORY_CORE_RECONCILIATION_BLOCKED**
 
-Phase 2 production trace is waiting on `reports/stock-report-reconciliation-20261212/prod_readonly_phase2.sql`. That script is read-only, covers every DIN CHINA product, and looks up SL-0028, SL-0031, and SL-0037 by invoice number and bill ref. It has not been run. No production write is included.
+Phase 2 was run in production read-only at 2026-12-12 18:17:54 UTC (23:17 PKT). The capture is `prod_phase2_output.txt`. The session was `BEGIN READ ONLY` with `default_transaction_read_only=on`, ended `ROLLBACK`, and returned no errors. No production write was made.
 
 Approval gates, each still closed:
 
 1. Frontend and reporting deployment — not approved.
 2. RPC and schema migration — written, not applied to production.
-3. Future posting changes — not started.
-4. Historical stock repair — not approved. Missing sale lines still have no item ids.
-5. Cache reconciliation — draft only, not run.
+3. Future posting changes — `migrations/20261212190000_sale_final_stock_on_insert.sql` adds an INSERT trigger so a sale created already final posts stock. Not applied. It does not backfill history.
+4. Historical stock repair — not approved. Confirmed missing lines are listed below. They are not inserted.
+5. Cache reconciliation — draft now covers only 0014 and 0017-1. 0003-3 cache matches the full ledger. Not run.
 
-The earlier stock-report quantity work is not system-wide approval.
+The stock-report quantity fix stays in this branch and is not merged or deployed.
 
-The stock-report quantity fix stays in this branch and is not merged or deployed. The 2026-12-12 owner review holds the release. Cross-surface inventory, real JWT authorization, business-date versus posted-date, packing, and the SKU 0014 invoices SL-0028 (1,725.60) and SL-0031 (2,258.50) are not closed. 1,725.60 + 2,258.50 = 3,984.10, which is the net document-versus-movement gap on 0014, and 2,258.50 is the cancelled sale document quantity already in the extract. Those invoices were not confirmed by UUID, status, or posting history here, so no movement was inserted.
+## Phase 2 facts (2026-12-12 18:17 UTC)
 
-SKU 0003-3's parent product has more than the one variation whose SKU is 0003-3. The cache of 733.50 must not be compared with that one variation's 2,081.05, and parent sales must not be folded onto that variation alone. The report folds parent movements only when the loaded catalog has exactly one variation.
+0003-3 (`45e72f65-67aa-48b9-8e3b-2533f543e86b`) has three variations. Signed ledger 733.50 equals cache 733.50 (`cache_matches_ledger`). Parent movements are -551.30. Do not fold those onto variation 0003-3, and do not repair this cache.
+
+0014 (`71c8a39d-b31f-458b-801f-34c964fb9cb1`) ledger 30,988.67, cache 30,709.67, difference -279.00. 0017-1 (`b881fbdd-b5c4-4fab-8e4b-5330263b2e42`) ledger 901.25, cache 341.25, difference -560.00.
+
+SL-0028 and SL-0031 have no stock movement. Named-sale movement output returned only SL-0037.
+
+| Invoice | Sale | Item | SKU | Qty | Status | Shipping | Business date | Posted at |
+|---|---|---|---|---|---|---|---|---|
+| SL-0028 | `2ba50783-d861-4bf7-9dd4-ff3faf6d4049` | `06070a64-770b-4263-92b3-226556ab3f95` | 0014 | 1,725.60 | final | pending | 2026-11-15 12:35Z | 2026-11-19 12:37:58Z |
+| SL-0031 | `1d7750af-2ef8-4959-99ca-ad4291495508` | `02469151-3a15-4880-bbbc-3f3a3556f41c` | 0014 | 2,258.50 | final | empty | 2026-11-15 14:40Z | 2026-11-21 14:43:41Z |
+| SL-0032 | `87abb7e9-10f5-48a4-92ed-ceb93e60dfdd` | `b1094207-be44-429f-bef0-ed87de3ba322` | 0003-3 | 336.00 | final | | 2026-11-29 17:46Z | 2026-12-11 17:50:55Z |
+
+1,725.60 + 2,258.50 = 3,984.10. Both velvet lines are final. SL-0031 is not a cancelled document. Variation on both lines is null. Bill refs are 3926 and 3925. Branch `92f4184e-ee9b-4b6c-8e76-10ee1d166f55`.
+
+SL-0037 (`9735d010-335d-4bee-af71-8286fd6859b7`, item `fa45a821-f2dd-438a-be0f-0db12caa0843`) posted movement `841bc28c-c258-4ed4-a580-e6a101261213` for -5,175, box change -1, piece change -11. Business date 2026-12-06, posted 2026-12-12 11:17:14Z. Line unit is `piece`, product unit is meter, money is 5,175 × 400 = 2,070,000. The stock quantity matches the invoice quantity. Packing counts were stored; this is not a silent meters-per-piece conversion.
+
+The first sale-line check compared each line with the movements of the whole invoice and product. Twelve lines on DC-0008, DC-0009, DC-0012, DC-0016, and SL-0024 are false mismatches: the split lines sum to the movement. Section 6 now sums lines per sale, product, and variation before comparing. Many other zero-movement rows still join on variation, so a document with a null variation looks missing when the movement is on the variation. `prod_readonly_phase2b.sql` classifies those as `true_quantity_gap` or `grain_mismatch`. It has not been run.
+
+The sale-final stock trigger is `AFTER UPDATE` only (`sale_final_stock_movement_trigger`). A sale inserted already final never posts stock. That is the future-posting gap. Historical rows are not repaired by the new INSERT trigger.
 
 ## Versions
 
@@ -25,9 +43,11 @@ SKU 0003-3's parent product has more than the one variation whose SKU is 0003-3.
 | Main inspected and re-verified on 2026-12-12 | `078e496508c76cd64071a50321a018b52c4593ce` |
 | Previous deployed frontend SHA (2026-12-12 15:47 PKT) | `fdd3c17dae920b9947778f2e68ec508b78594905` |
 | App code inside that deploy | same as main `078e4965` plus deploy-script-only commits on `cursor/gha-frontend-deploy-d130` |
-| This candidate | `ecd737f3e129956761381442e03d3b5791aa915c` on `cursor/stock-report-repair-4711` |
+| This candidate | `cursor/stock-report-repair-4711` (phase 2 output and follow-up script in this change) |
 
 The live database was not reachable from this environment and no production credentials were used. Live column names below are inferred from `migrations/` and the app. The read-only script prints `information_schema.columns` first so a missing column is visible without a write.
+
+The tables below are the first extract (16:49 UTC). Where they disagree with the Phase 2 section above, Phase 2 is the later read. In particular, 0003-3 cache matches the full three-variation ledger of 733.50, and the 0014 missing stock is SL-0028 plus SL-0031, not a cancelled 2,258.50 document.
 
 ## Production facts (sections 1–9, 2026-12-12 16:49 UTC)
 
@@ -189,9 +209,10 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 
 ## Remaining blockers
 
-1. Do not run the cache repair, and do not insert sale movements, without a separate approval. Missing sale lines for 0003-3 (336.00) and 0014 (3,556.10 outward) still have no sale-item ids.
-2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` until the owner chooses to deploy. The page folds single-variation parent sales even when that function is not installed yet.
-3. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
+1. Do not run the cache repair, and do not insert sale movements, without a separate approval. Confirmed missing lines are SL-0028 item `06070a64-770b-4263-92b3-226556ab3f95` (1,725.60), SL-0031 item `02469151-3a15-4880-bbbc-3f3a3556f41c` (2,258.50), and SL-0032 item `b1094207-be44-429f-bef0-ed87de3ba322` (336.00). Cache repair, if later approved, is only 0014 and 0017-1.
+2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` or `20261212190000_sale_final_stock_on_insert.sql` until those gates are approved. The page folds single-variation parent sales even when the report function is not installed yet. The INSERT trigger does not backfill SL-0028 or SL-0031.
+3. Run `prod_readonly_phase2b.sql` before treating the remaining DC lines as missing stock. Split lines are false gaps. Variation-null documents may already have a movement on the variation.
+4. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
 
 ## Rollback
 

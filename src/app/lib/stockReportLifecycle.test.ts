@@ -546,6 +546,7 @@ describe('stock report lifecycle', () => {
     for (const file of [
       'reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql',
       'reports/stock-report-reconciliation-20261212/prod_readonly_phase2.sql',
+      'reports/stock-report-reconciliation-20261212/prod_readonly_phase2b.sql',
     ]) {
       const stripped = readFileSync(file, 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '')
