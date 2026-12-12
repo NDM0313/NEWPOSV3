@@ -17,6 +17,14 @@
 
 The 2026-12-13 00:46 PKT server pass is now in `docs/safety/BACKUP_HARDENING_PLAN.md`: 269 backup-folder entries and about 160 GB, of which about 135 GB is Studio build output; Bunny retention is 7 days, Sunday weeklies 28 days, and month-start copies 90 days; `gpg` is installed and `age` is not; 12 storage buckets with two file/record mismatches. No deletion and no firewall change was made.
 
+## Reporting-only release
+
+Branch `release/reporting-only` at `35124272d4b544e2b91c801d2056956ce0be5fe0`, cut from main `078e4965`. It contains the stock report, the net-sold ledger total, bill reference, packing, and attachment preview. It does not contain posting, migrations, repair scripts, backup scripts, or the Safety Center. Production has no `get_stock_report_lifecycle`, so the page reads paginated `stock_movements`. Sale lines are `sales_items` filtered by `sales.company_id`. Purchase lines are `purchase_items` filtered by `purchases.company_id`. Variations are loaded only for product ids from that company. Not deployed and not merged.
+
+Known issue, not changed: `sale_returns` row security compares `users.id` with `auth.uid()`, so many logins see no return documents. Return quantities on the report still come from `stock_movements`. DIN CHINA on the restored staging snapshot: Velvet 0014 ledger 30,988.67 (28 movements), TR 0003-3 ledger 733.50 (32 movements), 31 products, 198 stock movements, 130 sales, 5 purchases, 5 sale returns.
+
+Deploy, when approved, is the existing GitHub Actions workflow on this branch: build the image in Actions, load `erp-frontend:ci`, and recreate only the `erp-frontend` container. Leave the deploy checkbox off until that approval. Do not run `deploy.sh`. Rollback image on the VPS is `erp-frontend:prev`.
+
 Branch HEAD at the start of this pass was `13dd47f2`. Main HEAD is `078e496508c76cd64071a50321a018b52c4593ce`. The deployed frontend SHA on record is `fdd3c17dae920b9947778f2e68ec508b78594905`.
 
 Backup restoration of `erp_backup_20261212_030001.tar.gz` is verified. See `docs/safety/RESTORE_TEST_20261213.md`. A full pass still needs a real Supabase Auth and PostgREST staging that cannot see production, the ERP save sequence through that API, and cross-screen checks on that staging. The `erp-db` stack on dinserver routes storage and REST at production, so it is not that staging. The auth stand-in from the earlier local pass is not acceptance.
