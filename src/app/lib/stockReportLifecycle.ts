@@ -9,6 +9,8 @@
  * classify movement types the same way as classifyStockReportMovement.
  */
 
+import { stockReportDateLabel, stockReportReference } from '@/app/lib/stockReportTrace';
+
 export const STOCK_REPORT_QTY_SCALE = 10000;
 
 export function roundStockReportQty(n: number): number {
@@ -97,6 +99,10 @@ export type StockReportDocumentInput = {
   supplierId?: string | null;
   supplierName?: string | null;
   documentNo?: string | null;
+  customerBillRef?: string | null;
+  postedAt?: string | null;
+  packingLabel?: string | null;
+  attachmentCount?: number | null;
 };
 
 export type BuildStockReportInput = {
@@ -190,11 +196,11 @@ export type StockReportDrilldown = {
     supplierName: string;
     quantity: number;
     value: number;
-    invoices: Array<{ documentNo: string; documentDate: string; quantity: number; value: number }>;
+    invoices: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
   }>;
-  purchaseReturns: Array<{ documentNo: string; documentDate: string; quantity: number; value: number }>;
-  sales: Array<{ documentNo: string; documentDate: string; quantity: number; revenue: number; status: string }>;
-  saleReturns: Array<{ documentNo: string; documentDate: string; quantity: number; value: number }>;
+  purchaseReturns: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
+  sales: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; revenue: number; status: string; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
+  saleReturns: Array<{ documentId: string; documentNo: string; documentDate: string; quantity: number; value: number; reference: string; dateLabel: string; packingLabel: string; attachmentCount: number }>;
   otherMovements: Array<{ movementType: string; quantity: number; createdAt: string; notes: string | null }>;
   runningNote: string;
 };
@@ -1245,6 +1251,15 @@ export function buildStockReportDrilldown(
     const net = allocateHeaderDiscount(Number(d.lineValue) || 0, Number(d.headerDiscount) || 0, sums.get(`${d.kind}|${d.documentId}`) || 0);
     const qty = roundStockReportQty(Math.abs(Number(d.quantity) || 0));
     const documentNo = d.documentNo || d.documentId;
+    const trace = {
+      documentId: d.documentId,
+      documentNo,
+      documentDate: d.documentDate,
+      reference: stockReportReference({ documentNo, customerBillRef: d.customerBillRef }),
+      dateLabel: stockReportDateLabel(d.documentDate, d.postedAt),
+      packingLabel: d.packingLabel || '',
+      attachmentCount: Number(d.attachmentCount) || 0,
+    };
     if (d.kind === 'purchase' && posted) {
       const skey = d.supplierId || d.supplierName || 'unknown';
       const cur = suppliers.get(skey) || {
@@ -1256,20 +1271,19 @@ export function buildStockReportDrilldown(
       };
       cur.quantity = roundStockReportQty(cur.quantity + qty);
       cur.value = roundStockReportMoney(cur.value + net);
-      cur.invoices.push({ documentNo, documentDate: d.documentDate, quantity: qty, value: net });
+      cur.invoices.push({ ...trace, quantity: qty, value: net });
       suppliers.set(skey, cur);
     } else if (d.kind === 'purchase_return' && posted) {
-      purchaseReturns.push({ documentNo, documentDate: d.documentDate, quantity: qty, value: net });
+      purchaseReturns.push({ ...trace, quantity: qty, value: net });
     } else if (d.kind === 'sale') {
       sales.push({
-        documentNo,
-        documentDate: d.documentDate,
+        ...trace,
         quantity: posted ? qty : 0,
         revenue: posted ? net : 0,
         status: d.status,
       });
     } else if (d.kind === 'sale_return' && posted) {
-      saleReturns.push({ documentNo, documentDate: d.documentDate, quantity: qty, value: net });
+      saleReturns.push({ ...trace, quantity: qty, value: net });
     }
   }
 

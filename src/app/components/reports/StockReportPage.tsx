@@ -147,6 +147,7 @@ export const StockReportPage = () => {
             </Button>
           </div>
         )}
+        companyId={companyId}
         onOpenLedger={setLedger}
         loadDrilldown={async (line) => {
           if (!result?.drilldownInput) {

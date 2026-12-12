@@ -18,6 +18,8 @@ import {
   type StockReportLine,
 } from '@/app/lib/stockReportLifecycle';
 import { toast } from 'sonner';
+import { TransactionAttachmentIconButton } from '@/app/components/shared/TransactionAttachmentIconButton';
+import type { TransactionAttachment } from '@/app/utils/transactionAttachments';
 
 type Column = {
   key: string;
@@ -133,6 +135,7 @@ export type StockReportViewProps = {
   onRetry: () => void;
   onOpenLedger: (line: StockReportLine) => void;
   loadDrilldown: (line: StockReportLine) => Promise<StockReportDrilldown>;
+  companyId?: string | null;
   onExportPDF: (title: string, headers: string[], rows: (string | number)[][], stats: Array<{ label: string; value: string }>) => void;
   stagingBanner?: string | null;
   headerExtra?: React.ReactNode;
@@ -152,6 +155,7 @@ export function StockReportView(props: StockReportViewProps) {
   const [pageSize, setPageSize] = useState(25);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [drill, setDrill] = useState<StockReportDrilldown | null>(null);
+  const [attachments, setAttachments] = useState<TransactionAttachment[] | null>(null);
   const [drillError, setDrillError] = useState<string | null>(null);
   const [drillLoading, setDrillLoading] = useState(false);
 
@@ -383,7 +387,7 @@ export function StockReportView(props: StockReportViewProps) {
         <div className="flex-1 min-h-0 bg-card border border-border rounded-xl overflow-hidden flex flex-col">
           <div className="flex-1 min-h-0 overflow-auto">
             <table className="w-full min-w-[1100px] text-sm sm:text-base">
-              <thead className="bg-muted/40 border-b border-border sticky top-0 z-10">
+              <thead className="bg-muted border-b border-border sticky top-0 z-10">
                 <tr>
                   <th className="w-8" />
                   {visible.map((c) => (
@@ -422,7 +426,25 @@ export function StockReportView(props: StockReportViewProps) {
                           <td colSpan={visible.length + 1} className="bg-muted/20 px-4 py-3 text-sm">
                             {drillLoading ? <p className="text-muted-foreground">Loading product detail...</p> : null}
                             {drillError ? <p className="text-red-300">{drillError}</p> : null}
-                            {drill ? <DrilldownPanel drill={drill} formatCurrency={formatCurrency} /> : null}
+                            {drill ? (
+                              <DrilldownPanel
+                                drill={drill}
+                                formatCurrency={formatCurrency}
+                                onOpenAttachments={props.companyId ? (kind, documentId) => {
+                                  void import('@/app/lib/roznamchaAttachments').then(({ loadRowAttachmentsLazy }) =>
+                                    loadRowAttachmentsLazy(props.companyId || '', {
+                                      referenceType: kind,
+                                      referenceId: documentId,
+                                    }),
+                                  ).then((loaded) => {
+                                    if (loaded.length) setAttachments(loaded);
+                                    else toast.message('No attachment on this document');
+                                  }).catch((err: unknown) => {
+                                    toast.error(err instanceof Error ? err.message : 'Attachments could not be loaded');
+                                  });
+                                } : undefined}
+                              />
+                            ) : null}
                             <Button variant="outline" className="mt-3" onClick={() => props.onOpenLedger(row)}>Open full stock ledger</Button>
                             {row.integrityDetail ? <p className="mt-2 text-muted-foreground">{row.integrityDetail}</p> : null}
                           </td>
@@ -449,8 +471,18 @@ export function StockReportView(props: StockReportViewProps) {
         </div>
       </div>
       <Pagination currentPage={page} totalPages={totalPages} pageSize={pageSize} totalItems={filtered.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }} />
+      {attachments ? <StockReportAttachmentViewer attachments={attachments} onClose={() => setAttachments(null)} /> : null}
     </div>
   );
+}
+
+function StockReportAttachmentViewer({ attachments, onClose }: { attachments: TransactionAttachment[]; onClose: () => void }) {
+  const [Viewer, setViewer] = useState<React.ComponentType<{ attachments: TransactionAttachment[]; isOpen: boolean; onClose: () => void }> | null>(null);
+  React.useEffect(() => {
+    void import('@/app/components/shared/AttachmentViewer').then((mod) => setViewer(() => mod.AttachmentViewer));
+  }, []);
+  if (!Viewer) return null;
+  return <Viewer attachments={attachments} isOpen onClose={onClose} />;
 }
 
 function qtyLike(key: string): boolean {
@@ -481,7 +513,38 @@ function FilterSelect({ label, value, onChange, children }: { label: string; val
   );
 }
 
-function DrilldownPanel({ drill, formatCurrency }: { drill: StockReportDrilldown; formatCurrency: (n: number) => string }) {
+function TraceBits({
+  reference,
+  dateLabel,
+  packingLabel,
+  attachmentCount,
+  onOpen,
+}: {
+  reference: string;
+  dateLabel: string;
+  packingLabel: string;
+  attachmentCount: number;
+  onOpen?: () => void;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 flex-wrap">
+      <span>{reference || 'Document'} · {dateLabel}</span>
+      {packingLabel ? <span>· {packingLabel}</span> : null}
+      {attachmentCount > 0 && onOpen ? <TransactionAttachmentIconButton onClick={onOpen} /> : null}
+      {attachmentCount > 0 && !onOpen ? <span>· {attachmentCount} attachment{attachmentCount === 1 ? '' : 's'}</span> : null}
+    </span>
+  );
+}
+
+function DrilldownPanel({
+  drill,
+  formatCurrency,
+  onOpenAttachments,
+}: {
+  drill: StockReportDrilldown;
+  formatCurrency: (n: number) => string;
+  onOpenAttachments?: (kind: 'sale' | 'purchase', documentId: string) => void;
+}) {
   return (
     <div className="space-y-3">
       <p className="text-muted-foreground">{drill.runningNote}</p>
@@ -492,27 +555,65 @@ function DrilldownPanel({ drill, formatCurrency }: { drill: StockReportDrilldown
             <div key={`${s.supplierId || s.supplierName}`} className="mb-2">
               <p>{s.supplierName}: {formatQty(s.quantity)} · {formatCurrency(s.value)}</p>
               <ul className="ml-4 text-muted-foreground">
-                {s.invoices.map((inv) => <li key={`${inv.documentNo}-${inv.documentDate}`}>{inv.documentNo || 'Purchase'} · {inv.documentDate.slice(0, 10)} · {formatQty(inv.quantity)} · {formatCurrency(inv.value)}</li>)}
+                {s.invoices.map((inv) => (
+                  <li key={`${inv.documentId}-${inv.documentDate}`}>
+                    <TraceBits
+                      reference={inv.reference || inv.documentNo}
+                      dateLabel={inv.dateLabel || inv.documentDate.slice(0, 10)}
+                      packingLabel={inv.packingLabel}
+                      attachmentCount={inv.attachmentCount}
+                      onOpen={onOpenAttachments && inv.attachmentCount > 0 ? () => onOpenAttachments('purchase', inv.documentId) : undefined}
+                    />
+                    {' · '}{formatQty(inv.quantity)} · {formatCurrency(inv.value)}
+                  </li>
+                ))}
               </ul>
             </div>
           ))}
         </div>
       ) : <p className="text-muted-foreground">No finalized purchase invoices in this scope.</p>}
-      {drill.purchaseReturns.length ? <p>Purchase returns: {drill.purchaseReturns.map((r) => `${r.documentNo} ${formatQty(r.quantity)}`).join(', ')}</p> : null}
+      {drill.purchaseReturns.length ? (
+        <ul className="text-muted-foreground">
+          {drill.purchaseReturns.map((r) => (
+            <li key={r.documentId}>
+              Purchase return · <TraceBits reference={r.reference} dateLabel={r.dateLabel} packingLabel={r.packingLabel} attachmentCount={r.attachmentCount} /> · {formatQty(r.quantity)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {drill.sales.length ? (
         <div>
           <p className="font-medium text-foreground">Sales invoices</p>
           <ul className="text-muted-foreground">
-            {drill.sales.map((s) => <li key={`${s.documentNo}-${s.documentDate}`}>{s.documentNo || 'Sale'} · {s.status} · {formatQty(s.quantity)} · {s.revenue ? formatCurrency(s.revenue) : '—'}</li>)}
+            {drill.sales.map((s) => (
+              <li key={s.documentId}>
+                <TraceBits
+                  reference={s.reference || s.documentNo}
+                  dateLabel={s.dateLabel || s.documentDate.slice(0, 10)}
+                  packingLabel={s.packingLabel}
+                  attachmentCount={s.attachmentCount}
+                  onOpen={onOpenAttachments && s.attachmentCount > 0 ? () => onOpenAttachments('sale', s.documentId) : undefined}
+                />
+                {' · '}{s.status} · {formatQty(s.quantity)} · {s.revenue ? formatCurrency(s.revenue) : '—'}
+              </li>
+            ))}
           </ul>
         </div>
       ) : null}
-      {drill.saleReturns.length ? <p>Sale returns: {drill.saleReturns.map((r) => `${r.documentNo} ${formatQty(r.quantity)}`).join(', ')}</p> : null}
+      {drill.saleReturns.length ? (
+        <ul className="text-muted-foreground">
+          {drill.saleReturns.map((r) => (
+            <li key={r.documentId}>
+              Sale return · <TraceBits reference={r.reference} dateLabel={r.dateLabel} packingLabel={r.packingLabel} attachmentCount={r.attachmentCount} /> · {formatQty(r.quantity)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {drill.otherMovements.length ? (
         <div>
           <p className="font-medium text-foreground">Other stock movements</p>
           <ul className="text-muted-foreground">
-            {drill.otherMovements.slice(0, 30).map((m, i) => <li key={`${m.createdAt}-${i}`}>{m.createdAt.slice(0, 10)} · {m.movementType || 'movement'} · {formatQty(m.quantity)}{m.notes ? ` · ${m.notes}` : ''}</li>)}
+            {drill.otherMovements.slice(0, 30).map((m, i) => <li key={`${m.createdAt}-${i}`}>posted {m.createdAt.slice(0, 10)} · {m.movementType || 'movement'} · {formatQty(m.quantity)}{m.notes ? ` · ${m.notes}` : ''}</li>)}
           </ul>
         </div>
       ) : null}

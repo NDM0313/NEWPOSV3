@@ -15,6 +15,8 @@ import {
   type StockReportMovementInput,
   type StockReportProductInput,
 } from '@/app/lib/stockReportLifecycle';
+import { normalizeAttachmentList } from '@/app/utils/transactionAttachments';
+import { stockReportPackingLabel } from '@/app/lib/stockReportTrace';
 
 const PAGE = 1000;
 const SAFETY_CAP = 500000;
@@ -168,22 +170,48 @@ async function loadRpc(query: StockReportQuery): Promise<StockReportLine[]> {
   );
 }
 
+async function pageDocumentLines(
+  label: string,
+  companyColumn: 'purchases.company_id' | 'sales.company_id',
+  companyId: string,
+  rich: string,
+  plain: string,
+): Promise<Array<Record<string, any>>> {
+  try {
+    return await pageRange(label, (from, to) =>
+      supabase.from(label.startsWith('Purchase') ? 'purchase_items' : 'sales_items')
+        .select(rich)
+        .eq(companyColumn, companyId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+  } catch {
+    return await pageRange(label, (from, to) =>
+      supabase.from(label.startsWith('Purchase') ? 'purchase_items' : 'sales_items')
+        .select(plain)
+        .eq(companyColumn, companyId)
+        .order('id', { ascending: true })
+        .range(from, to),
+    );
+  }
+}
+
 async function loadDocuments(query: StockReportQuery): Promise<StockReportDocumentInput[]> {
-  const purchases = await pageRange('Purchase lines', (from, to) =>
-    supabase
-      .from('purchase_items')
-      .select('id, product_id, variation_id, quantity, total, unit_price, discount_amount, purchase_id, purchases!inner(id, company_id, status, po_no, po_date, purchase_date, supplier_id, discount_amount, branch_id)')
-      .eq('purchases.company_id', query.companyId)
-      .order('id', { ascending: true })
-      .range(from, to),
+  const purchaseSelect = 'id, product_id, variation_id, quantity, total, unit_price, discount_amount, purchase_id, purchases!inner(id, company_id, status, po_no, po_date, purchase_date, supplier_id, discount_amount, branch_id)';
+  const saleSelect = 'id, product_id, variation_id, quantity, total, unit_price, discount_amount, sale_id, sales!inner(id, company_id, status, invoice_no, invoice_date, sale_date, discount_amount, branch_id)';
+  const purchases = await pageDocumentLines(
+    'Purchase lines',
+    'purchases.company_id',
+    query.companyId,
+    `${purchaseSelect.replace('branch_id)', 'branch_id, created_at, attachments)')}, packing_details`,
+    purchaseSelect,
   );
-  const sales = await pageRange('Sale lines', (from, to) =>
-    supabase
-      .from('sales_items')
-      .select('id, product_id, variation_id, quantity, total, unit_price, discount_amount, sale_id, sales!inner(id, company_id, status, invoice_no, invoice_date, sale_date, discount_amount, branch_id)')
-      .eq('sales.company_id', query.companyId)
-      .order('id', { ascending: true })
-      .range(from, to),
+  const sales = await pageDocumentLines(
+    'Sale lines',
+    'sales.company_id',
+    query.companyId,
+    `${saleSelect.replace('branch_id)', 'branch_id, created_at, customer_bill_ref, attachments)')}, packing_details`,
+    saleSelect,
   );
   const docs: StockReportDocumentInput[] = [];
   for (const row of purchases as Array<Record<string, any>>) {
@@ -204,6 +232,9 @@ async function loadDocuments(query: StockReportQuery): Promise<StockReportDocume
       documentDate: String(header.po_date || header.purchase_date || '1970-01-01'),
       supplierId: header.supplier_id || null,
       documentNo: header.po_no || null,
+      postedAt: header.created_at || null,
+      packingLabel: stockReportPackingLabel(row.packing_details),
+      attachmentCount: normalizeAttachmentList(header.attachments).length,
     });
   }
   for (const row of sales as Array<Record<string, any>>) {
@@ -223,6 +254,10 @@ async function loadDocuments(query: StockReportQuery): Promise<StockReportDocume
       headerDiscount: num(header.discount_amount),
       documentDate: String(header.invoice_date || header.sale_date || '1970-01-01'),
       documentNo: header.invoice_no || null,
+      customerBillRef: header.customer_bill_ref || null,
+      postedAt: header.created_at || null,
+      packingLabel: stockReportPackingLabel(row.packing_details),
+      attachmentCount: normalizeAttachmentList(header.attachments).length,
     });
   }
   return docs;

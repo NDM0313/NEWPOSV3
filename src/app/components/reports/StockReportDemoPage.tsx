@@ -40,7 +40,7 @@ const documents: StockReportDocumentInput[] = [
   { companyId: COMPANY, documentId: 'po-1', documentNo: 'PO-1042', productId: 'p-m', kind: 'purchase', status: 'final', quantity: 500, lineValue: 210000, documentDate: '2026-02-01T00:00:00.000Z', supplierId: 'sup-a', supplierName: 'Alpha Textiles' },
   { companyId: COMPANY, documentId: 'po-2', documentNo: 'PO-1044', productId: 'p-pcs', kind: 'purchase', status: 'final', quantity: 40, lineValue: 12000, documentDate: '2026-02-02T00:00:00.000Z', supplierId: 'sup-b', supplierName: 'Beta Trims' },
   { companyId: COMPANY, documentId: 'po-3', documentNo: 'PO-1048', productId: 'p-var', variationId: 'v-red', kind: 'purchase', status: 'final', quantity: 80, lineValue: 48000, documentDate: '2026-02-03T00:00:00.000Z', supplierId: 'sup-a', supplierName: 'Alpha Textiles' },
-  { companyId: COMPANY, documentId: 'sale-1', documentNo: 'INV-220', productId: 'p-pcs', kind: 'sale', status: 'final', quantity: 6, lineValue: 5100, headerDiscount: 0, documentDate: '2026-02-11T00:00:00.000Z' },
+  { companyId: COMPANY, documentId: 'sale-1', documentNo: 'INV-220', productId: 'p-pcs', kind: 'sale', status: 'final', quantity: 6, lineValue: 5100, headerDiscount: 0, documentDate: '2026-02-11T00:00:00.000Z', customerBillRef: '3926', postedAt: '2026-02-12T09:00:00.000Z', packingLabel: '1 box · 11 pcs', attachmentCount: 1 },
   { companyId: COMPANY, documentId: 'draft', documentNo: 'DRAFT-9', productId: 'p-pcs', kind: 'purchase', status: 'draft', quantity: 999, lineValue: 1, documentDate: '2026-02-01T00:00:00.000Z', supplierId: 'sup-b', supplierName: 'Beta Trims' },
 ];
 

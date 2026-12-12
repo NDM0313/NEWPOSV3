@@ -542,6 +542,35 @@ describe('stock report lifecycle', () => {
     assert.equal(result.lines[0].closingStock, 1.25);
   });
 
+  it('drill-down keeps bill reference, packing, and a posted date that is not the business date', () => {
+    const input: BuildStockReportInput = {
+      companyId: COMPANY,
+      fromStart: true,
+      movements: [mv({ movementType: 'sale', quantity: -10, createdAt: '2026-12-12T11:17:14.000Z' })],
+      products: [product({ productId: 'p1', sku: '0017-1' })],
+      documents: [
+        doc({
+          kind: 'sale',
+          status: 'final',
+          quantity: 10,
+          lineValue: 4000,
+          documentDate: '2026-12-06T00:00:00.000Z',
+          documentId: 'sale-37',
+          documentNo: 'SL-0037',
+          customerBillRef: '3941',
+          postedAt: '2026-12-12T11:17:13.952Z',
+          packingLabel: '1 box · 11 pcs',
+          attachmentCount: 0,
+        }),
+      ],
+    };
+    const drill = buildStockReportDrilldown({ productId: 'p1', variationId: null }, input);
+    assert.equal(drill.sales[0].reference, 'SL-0037 · REF 3941');
+    assert.equal(drill.sales[0].dateLabel, '2026-12-06 (posted 2026-12-12)');
+    assert.equal(drill.sales[0].packingLabel, '1 box · 11 pcs');
+    assert.equal(drill.sales[0].quantity, 10);
+  });
+
   it('the production reconciliation scripts are read-only', () => {
     for (const file of [
       'reports/stock-report-reconciliation-20261212/prod_readonly_reconciliation.sql',
@@ -558,5 +587,22 @@ describe('stock report lifecycle', () => {
         assert.equal(new RegExp(`\\b${word}\\b`).test(stripped), false, `${file} unexpected ${word}`);
       }
     }
+  });
+
+  it('the three-line historical repair names the confirmed items and rolls back', () => {
+    const text = readFileSync(
+      'reports/stock-report-reconciliation-20261212/OPTIONAL_missing_sale_movements_NOT_TO_RUN.sql',
+      'utf8',
+    );
+    for (const id of [
+      '06070a64-770b-4263-92b3-226556ab3f95',
+      '02469151-3a15-4880-bbbc-3f3a3556f41c',
+      'b1094207-be44-429f-bef0-ed87de3ba322',
+    ]) {
+      assert.match(text, new RegExp(id));
+    }
+    assert.match(text, /YES_INSERT_THREE_MISSING_SALE_MOVEMENTS/);
+    assert.match(text, /\bROLLBACK\b/);
+    assert.equal(/\bCOMMIT\b/.test(text.replace(/--.*$/gm, '')), false);
   });
 });

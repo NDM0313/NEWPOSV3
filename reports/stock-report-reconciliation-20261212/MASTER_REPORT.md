@@ -1,16 +1,18 @@
 # Stock report repair — 2026-12-12
 
-**Verdict: INVENTORY_CORE_RECONCILIATION_BLOCKED**
+**Verdict: INVENTORY_CORE_RECONCILIATION_STAGING_PASS**
 
-Phase 2 was run in production read-only at 2026-12-12 18:17:54 UTC (23:17 PKT). The capture is `prod_phase2_output.txt`. The session was `BEGIN READ ONLY` with `default_transaction_read_only=on`, ended `ROLLBACK`, and returned no errors. No production write was made.
+The stock report contract, the local auth checks, and the future posting path passed on the database `stock_report_staging`. Production is not approved. No production write, merge, or deploy is included.
 
-Approval gates, each still closed:
+Phase 2 was run in production read-only at 2026-12-12 18:17:54 UTC (23:17 PKT). The capture is `prod_phase2_output.txt`. Phase 2b was run at 23:23 PKT. The capture is `prod_phase2b_output.txt`. Both sessions ended `ROLLBACK` with no errors.
+
+Approval gates, each still closed for production:
 
 1. Frontend and reporting deployment — not approved.
-2. RPC and schema migration — written, not applied to production.
-3. Future posting changes — `migrations/20261212190000_sale_final_stock_on_insert.sql` adds an INSERT trigger so a sale created already final posts stock. Not applied. It does not backfill history.
-4. Historical stock repair — not approved. Confirmed missing lines are listed below. They are not inserted.
-5. Cache reconciliation — draft now covers only 0014 and 0017-1. 0003-3 cache matches the full ledger. Not run.
+2. RPC and schema migration — written, applied only on local `stock_report_staging`.
+3. Future posting — `migrations/20261212190000_sale_final_stock_on_insert.sql` is applied only on `stock_report_staging`. It does not backfill history and was not applied to production.
+4. Historical stock repair — `OPTIONAL_missing_sale_movements_NOT_TO_RUN.sql` names the three missing lines and ends `ROLLBACK`. A run against staging without the confirm setting was refused. It was not run against production.
+5. Cache reconciliation — draft covers only 0014 and 0017-1. Not run.
 
 The stock-report quantity fix stays in this branch and is not merged or deployed.
 
@@ -32,9 +34,15 @@ SL-0028 and SL-0031 have no stock movement. Named-sale movement output returned 
 
 SL-0037 (`9735d010-335d-4bee-af71-8286fd6859b7`, item `fa45a821-f2dd-438a-be0f-0db12caa0843`) posted movement `841bc28c-c258-4ed4-a580-e6a101261213` for -5,175, box change -1, piece change -11. Business date 2026-12-06, posted 2026-12-12 11:17:14Z. Line unit is `piece`, product unit is meter, money is 5,175 × 400 = 2,070,000. The stock quantity matches the invoice quantity. Packing counts were stored; this is not a silent meters-per-piece conversion.
 
-The first sale-line check compared each line with the movements of the whole invoice and product. Twelve lines on DC-0008, DC-0009, DC-0012, DC-0016, and SL-0024 are false mismatches: the split lines sum to the movement. Section 6 now sums lines per sale, product, and variation before comparing. Many other zero-movement rows still join on variation, so a document with a null variation looks missing when the movement is on the variation. `prod_readonly_phase2b.sql` classifies those as `true_quantity_gap` or `grain_mismatch`. It has not been run.
+The first sale-line check compared each line with the movements of the whole invoice and product. Twelve lines on DC-0008, DC-0009, DC-0012, DC-0016, and SL-0024 are false mismatches: the split lines sum to the movement. Section 6 now sums lines per sale, product, and variation before comparing.
 
-The sale-final stock trigger is `AFTER UPDATE` only (`sale_final_stock_movement_trigger`). A sale inserted already final never posts stock. That is the future-posting gap. Historical rows are not repaired by the new INSERT trigger.
+Phase 2b (23:23 PKT) then compared the summed lines two ways. 80 rows are `grain_mismatch`: the product total matches, the document variation is NULL, and the movement is on a variation. Those are not missing stock and this repair does not rewrite `variation_id`. Three rows are `true_quantity_gap` with zero movements: SL-0028 (1,725.60), SL-0031 (2,258.50), and SL-0032 (336.00 on variation `df6daa8a-4790-49c4-8820-de568ff9bfd7`). SL-0037 still has one movement of -5,175.
+
+The future posting function now treats INSERT separately, because `OLD` is not assigned on insert. The insert trigger is deferred until commit so the sale lines exist. On `stock_report_staging`, a sale inserted already final posted -12.50 at commit, a draft promoted to final posted one movement, and a second update of that final sale did not post again. The test rows were deleted. The three production invoices are not backfilled.
+
+`staging_jwt_access.sql` ran on `stock_report_staging` and rolled back. `auth.uid()` was a local stand-in, not a live Supabase login. A missing uid with a JWT subject was rejected. The other company was rejected. A cashier could not read company-wide and could not read an unassigned branch. The assigned branch was allowed. An admin could read company-wide.
+
+The stock report drill-down uses the shared bill-reference helper, shows packing counts, and shows the posted day when it is not the business day. The paperclip uses the existing attachment loader.
 
 ## Versions
 
@@ -43,7 +51,7 @@ The sale-final stock trigger is `AFTER UPDATE` only (`sale_final_stock_movement_
 | Main inspected and re-verified on 2026-12-12 | `078e496508c76cd64071a50321a018b52c4593ce` |
 | Previous deployed frontend SHA (2026-12-12 15:47 PKT) | `fdd3c17dae920b9947778f2e68ec508b78594905` |
 | App code inside that deploy | same as main `078e4965` plus deploy-script-only commits on `cursor/gha-frontend-deploy-d130` |
-| This candidate | `3495a876bc211f2de137f4c2436f0a3d15c6c7de` on `cursor/stock-report-repair-4711` |
+| This candidate | `cursor/stock-report-repair-4711` after the phase 2b capture |
 
 The live database was not reachable from this environment and no production credentials were used. Live column names below are inferred from `migrations/` and the app. The read-only script prints `information_schema.columns` first so a missing column is visible without a write.
 
@@ -190,7 +198,7 @@ The migration was applied only to a local database named `stock_report_staging`.
 
 ## Staging results
 
-TypeScript contract (`npx tsx --test src/app/lib/stockReportLifecycle.test.ts src/app/lib/stockLedgerSummary.test.ts`): **21 passed, 0 failed.** Cases A–L are in that file, plus the single-variation parent-sale case, including 1001 sale rows, two variations plus an unassigned parent movement, branch transfers, opening cutover, cross-company SKU, stock-count adjustments, draft/void/cancel documents, and an API error that does not become a zero balance.
+TypeScript contract (`npx tsx --test src/app/lib/stockReportLifecycle.test.ts src/app/lib/stockReportTrace.test.ts`): **23 passed, 0 failed** on this change, including the bill-reference drill-down and the repair-file rollback check. Cases A–L are in that file, plus the single-variation parent-sale case, including 1001 sale rows, two variations plus an unassigned parent movement, branch transfers, opening cutover, cross-company SKU, stock-count adjustments, draft/void/cancel documents, and an API error that does not become a zero balance.
 
 Local Postgres 16 function checks (`staging_fixture.sql` on `stock_report_staging` only): cases A (including the February date window), B, C, D (1001 sales), E, F, G, H, and I matched the contract. The fixture refuses any other database name.
 
@@ -209,10 +217,9 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 
 ## Remaining blockers
 
-1. Do not run the cache repair, and do not insert sale movements, without a separate approval. Confirmed missing lines are SL-0028 item `06070a64-770b-4263-92b3-226556ab3f95` (1,725.60), SL-0031 item `02469151-3a15-4880-bbbc-3f3a3556f41c` (2,258.50), and SL-0032 item `b1094207-be44-429f-bef0-ed87de3ba322` (336.00). Cache repair, if later approved, is only 0014 and 0017-1.
-2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` or `20261212190000_sale_final_stock_on_insert.sql` until those gates are approved. The page folds single-variation parent sales even when the report function is not installed yet. The INSERT trigger does not backfill SL-0028 or SL-0031.
-3. Run `prod_readonly_phase2b.sql` before treating the remaining DC lines as missing stock. Split lines are false gaps. Variation-null documents may already have a movement on the variation.
-4. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
+1. Do not run the cache repair, and do not insert sale movements, without a separate approval. The only confirmed missing lines are SL-0028 item `06070a64-770b-4263-92b3-226556ab3f95` (1,725.60), SL-0031 item `02469151-3a15-4880-bbbc-3f3a3556f41c` (2,258.50), and SL-0032 item `b1094207-be44-429f-bef0-ed87de3ba322` (336.00). The other 80 classified rows are grain mismatches. Cache repair, if later approved, is only 0014 and 0017-1.
+2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` or `20261212190000_sale_final_stock_on_insert.sql` to production until those gates are approved. Both are on local `stock_report_staging` only. The insert trigger does not backfill the three invoices.
+3. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
 
 ## Rollback
 
