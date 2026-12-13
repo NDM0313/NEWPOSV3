@@ -30,4 +30,6 @@ UPDATE inventory_balance ib
 SET qty = s.qty, boxes = s.boxes, pieces = s.pieces
 FROM erp_repair.stock_repair_20261212_cache_snapshot s
 WHERE s.source = 'inventory_balance' AND ib.id::text = s.row_key;
+-- One-shot: a used cache snapshot cannot be written back again later.
+DELETE FROM erp_repair.stock_repair_20261212_cache_snapshot;
 COMMIT;
