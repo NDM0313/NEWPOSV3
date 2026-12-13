@@ -324,3 +324,21 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 - Leave production on frontend SHA `fdd3c17dae920b9947778f2e68ec508b78594905` until this PR is accepted.
 - If this frontend is deployed and must be undone, redeploy that SHA. It matches main `078e4965` for application code.
 - If the migration has been applied and must be undone, run only the `DROP FUNCTION` / `DROP INDEX` statements in the migration header. Those statements do not change stock, sales, purchases, balances, or journals.
+
+## Update 2026-12-13 13:00 PKT: frontend released, database gates still on hold
+
+**Frontend (released).**
+- PR #38 is merged into main as merge commit `17393939` (tree identical to `f7fba863`). GitHub marked it merged.
+- The PR #39 branch (`5bc68f3b`, the "Invoice / Bill" reference) is merged into main as merge commit `b5c0ac94`. The GitHub API refused both merges because the PRs were stacked, so the merges were done with `git merge --no-ff` and a plain push. PR #39 itself still shows open and unmerged on GitHub.
+- The push runs were build-only (Actions run `49081801828` for `17393939`, `49081883146` for `b5c0ac94`). Every SSH and ship step was skipped, and `deploy.sh` did not run.
+- Tests: the 5 touched suites passed 34/34 under `tsx --test`.
+- Deployed to `erp-frontend` on the VPS at **`b5c0ac94`**. The workflow route failed twice (runs `49082430389` and `49082752038`: `ssh: connect to host 72.62.254.176 port 22: Connection timed out` from the GitHub runner). The same steps were then run on the VPS: fetch main, build with the existing `.env.production`, and run `deploy/ship-frontend.sh`. Only `erp-frontend` was recreated.
+- Live bundles: `/` serves `index-pqsJbfHQ.js` and `App-oAdlxkiz.js`. `/m/` serves `index-DTeSlgkO.js`.
+- Rollback images on the VPS: `erp-frontend:prev` and `erp-frontend:cf7e1cb4` (both image `8ec060b74d89`, the previous release `cf7e1cb4`), and `erp-frontend:fdd3c17d` (`f032ea9b1701`).
+- Pre-deploy database checkpoint: `/home/ndm313/m70q/checkpoints/20261213-1229-pre-39-deploy/`. `prod_postgres.dump` sha256 `bbc9227e60fd4e7f978cf40f077d6aaed76d2edbee53b58200d44bf976929b8d`. Roles and manifest are in `SHA256SUMS` there. It was taken read-only.
+
+**SL-0028 is excluded by the owner.** A later repair uses `-v EXCLUDE_SL0028=1`, which posts only SL-0031 and SL-0032. Staging balances for that case: 0014 = 28,730.17 (29 movements), 0003-3 = 397.50, variation df6daa8a = 2,296.35.
+
+**Still on hold, each needing its own approval:** RLS 08, the posting migration, the 2-item repair, cache 06, and service_role key rotation.
+
+**Owner decisions still open:** the shipping_status = pending question for SL-0028, the SL-0028 future repair, the PR #36 script fixes (`5fbc439d`, `8ff550ec`, `63ca8f5b`) to review and merge, closing PR #39 (its commits are already in main), and why the GitHub runner cannot reach the VPS on port 22.
