@@ -42,19 +42,34 @@ docker tag erp-frontend:prev erp-frontend:ci
 bash /root/NEWPOSV3/deploy/ship-frontend.sh
 ```
 
-Not executed: the three-sale repair, the posting-fix migration, cache reconciliation, the `sale_returns` RLS bug (`users.id` compared with `auth.uid()`), company scoping on `sales_items` / `purchase_items` / `sale_return_items` / `product_variations`, attachment bucket scoping, backup hardening / encryption / storage files, firewall and SSH, and secret rotation.
+Not applied to production: the posting migration, the three-sale repair, cache reconciliation, and the RLS changes. Staging run 2 below passed. Backup hardening, firewall, and SSH remain open. Secret rotation is ready for approval.
 
-## Inventory core closure — prepared, not applied
+## Staging run 2
+
+**Status: COMPLETE.** Real-auth isolated staging, after `5fbc439d`, `8ff550ec`, and `63ca8f5b`. Not applied to production. Nothing merged.
+
+`5fbc439d` fixes the `04` snapshot so product 0014 is one row, and `04` refuses when both SL-0028 flags are set. `8ff550ec` makes `07` stop when there is nothing to roll back and clear its snapshot. `63ca8f5b` makes `11` clear its snapshot after use.
+
+- 3-item repair: 0014 = 27,004.57 (30 movements), 0003-3 = 397.50 (33), variation 2,296.35.
+- 2-item repair: 0014 = 28,730.17 (29 movements), 0003-3 = 397.50, variation 2,296.35.
+- A second run is a no-op. `07` and `11` restore exactly.
+- RLS `08` / `09` / `10` pass. Return writes work for the user's own company and are blocked for other companies. All 9 previously blind users are fixed. 752 journal-entry attachments are visible only to their own company (601 / 73 / 78). The 12 report queries are unchanged. All 913 policies match the original after `10`.
+- Schema `erp_repair` is not exposed through the API.
+- Untouched: journals, payments, IBRAHIM, and the 80 grain mismatches.
+- `erpstg` is torn down.
+
+## Production gates — READY_FOR_APPROVAL
 
 | Item | Status |
 |---|---|
-| Main sync of the deployed reporting frontend | READY_FOR_APPROVAL. Branch `sync/main-reporting` at `f7fba8630a71b0afa31ed46324e964fd8b9b82ec`, PR #38. Not merged. 32 unit tests passed. Image `erp-frontend:sync-reporting` built locally as `b923afd074fb`. |
-| Deploy guard | COMPLETE in that PR. A push to main today still runs `deploy.sh` because main's workflow has not changed. After PR #38 merges, a push only builds. Shipping needs `workflow_dispatch` with deploy on and confirmation `ship-reporting-frontend`, and the reporting reads must still be in the tree. |
-| Shared bill reference | READY_FOR_APPROVAL. Branch `cursor/shared-txn-refs-4711` at `5bc68f3b757f8b43865576ee771bfac478c7e9e2`, PR #39, based on the sync branch. Not merged and not deployed. |
-| `complete_sale_stock_posting` | READY_FOR_APPROVAL. Isolated staging passed direct-final, multi-item, packing, combo, concurrency, draft to final, edit, cancel/reopen, return ignored, isolation, and journals unchanged. A dry run of all 267 final sales would post only the 3 candidates. `01_posting_test.sql` now fills `products.retail_price`, `sales.type`, `payment_status`, `subtotal`, and `sales_items.product_name` / `sku`. Not applied to production. |
-| Three-item repair | READY_FOR_APPROVAL. Staging balances matched 0014 27,004.57 (30 movements) and 0003-3 397.50 (33 movements, variation 2,296.35). `-v EXCLUDE_SL0028=1` posts only SL-0031 and SL-0032: 0014 becomes 28,730.17 (29 movements); 0003-3 stays 397.50 / 33; variation `df6daa8a` is 2,632.35 − 336 = 2,296.35. `05`, `06`, `07`, and `11` accept either set. Snapshot tables are in schema `erp_repair`, not exposed to PostgREST. Not executed on production. |
-| RLS and attachment bucket scope | READY_FOR_APPROVAL after the staging blockers. `sale_returns` stays insertable with `FOR ALL` scoped by `get_user_company_id()`. `10` recreates the captured original policy. Child tables use that same function. `payment-attachments/journal-entries/{companyId}/` stays visible for that company. Not applied to production. |
-| Backup hardening, firewall, SSH, secret rotation | BLOCKED. `erp-stage-gateway` was stopped 02:40 PKT, which closed the public api-stage path into production storage. `prod service_role` is still in `stacks/erp-db/.env`. Rotation is waiting for approval. |
+| Staging scripts | COMPLETE. See staging run 2. |
+| Posting migration | READY_FOR_APPROVAL. Not applied to production. |
+| 3-item repair, including the SL-0028 owner choice | READY_FOR_APPROVAL. Not executed on production. |
+| Cache `06` | READY_FOR_APPROVAL. Not executed on production. |
+| RLS `08` | READY_FOR_APPROVAL. Not applied to production. |
+| PR #38 merge | READY_FOR_APPROVAL. `sync/main-reporting` at `f7fba863`. Not merged. A push to main today still runs `deploy.sh`. |
+| PR #39 frontend | READY_FOR_APPROVAL. `cursor/shared-txn-refs-4711` at `5bc68f3b`. Not merged and not deployed. |
+| Key rotation | READY_FOR_APPROVAL. `prod service_role` is still in `stacks/erp-db/.env`. The `erp-stage-gateway` container is now absent from dinserver. It was stopped at 02:40 PKT and later removed by an unknown party. |
 
 ## Owner decisions — do not repair yet
 
