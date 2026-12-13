@@ -107,9 +107,17 @@ export function summarizeStockMovements(movements: LedgerMovementLike[]): StockL
       totalPurchasedBox += boxCh;
       totalPurchasedPiece += pieceCh;
     } else if (movementType === 'sale' || referenceType === 'sale') {
-      totalSold += Math.abs(qty);
-      totalSoldBox += Math.abs(boxCh);
-      totalSoldPiece += Math.abs(pieceCh);
+      // Positive sale-typed quantity puts stock back. Counting it with Math.abs
+      // makes Total Sold = outward + reversal, which is 2x the reversal above net.
+      if (qty < 0) {
+        totalSold += Math.abs(qty);
+        totalSoldBox += Math.abs(boxCh);
+        totalSoldPiece += Math.abs(pieceCh);
+      } else if (qty > 0) {
+        totalSold -= qty;
+        totalSoldBox -= Math.abs(boxCh);
+        totalSoldPiece -= Math.abs(pieceCh);
+      }
     } else if (movementType === 'rental_out') {
       rentOutGross += Math.abs(qty);
     } else if (movementType === 'rental_in' || movementType === 'rental_return') {
