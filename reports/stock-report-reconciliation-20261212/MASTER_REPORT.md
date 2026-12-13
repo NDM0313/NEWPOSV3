@@ -1,5 +1,28 @@
 # Stock report repair — 2026-12-12
 
+## SALE STOCK FORWARD FIX — 2026-12-13 ~15:05 PKT (staging PASS, not applied)
+
+Fix branch `cursor/sale-stock-fix-cancel-refinalize-4711` @ `3bdedc5a9beda12ed8ac5e907666bbbe8da125f2`, folder `reports/stock-report-reconciliation-20261212/fix/`: migration `20261213150000_sale_stock_forward_fix.sql` (supersedes 20261213140000), exact rollback `20261213150000_rollback.sql`, `checkpoint_before_apply.sh`, `staging_test_20261213.sh`, and README with the frontend b5c0ac94 compatibility notes.
+
+| Test | Result | Evidence |
+|---|---|---|
+| A direct-final INSERT (real JWT, PostgREST, packing + variation) | PASS | SALE -3, SALE -2 (box -1, piece -2), net -5, Z1 delta 0 |
+| A2 lines in 2 insert statements | PASS | SALE -2, SALE -3, net -5 |
+| B bespoke (CUSTOM sku + notes line) | PASS | nothing posted by DB (app Z1 owns it) |
+| C edit delete + reinsert | PASS | no extra rows |
+| D cancel, uppercase SALE rows | PASS | SALE_CANCELLED +5, net 0 |
+| E cancel, lowercase sale + app reversal | PASS | no extra row, net 0 |
+| F re-finalize | PASS | SALE_CANCELLED -5 once, Z1 delta 0, rpc again = 0; cancel/final/cancel loop nets 0 |
+| G returns (10 sold, 4 returned) | PASS | cancel +6 (not +10); re-finalize -6; Z1 delta 0 |
+| I concurrency (2 parallel rpc) | PASS | [1,0], one SALE -4; repeat rpc 0 |
+| J SL-0028 hold | PASS | fn returns 0; guard raises SALE_STOCK_ON_HOLD; final->cancelled->final in tx posts 0 |
+| anon rpc | PASS | SALE_STOCK_AUTH_REQUIRED |
+| Rollback exactness | PASS | catalog md5 after rollback = pre-fix 7c143dbd…; re-apply = a03fd5f9… |
+| Checkpoint method | PASS | checkpoint_before_apply.sh on staging: sha256sum -c 4/4 OK |
+| Teardown | PASS | 0 erpstg containers/volumes/networks, run dir removed |
+
+Production approval needed: run the checkpoint script (read-only, must print CHECKPOINT_OK), then apply 20261213150000 to supabase-db in one transaction. Rollback: `20261213150000_rollback.sql`. The SL-0028 hold is seeded by the migration; releasing it needs a separate approval. No backfill. SL-0130, SL-0028 and IBRAHIM are unchanged.
+
 ## FINAL STATUS — 2026-12-13 13:22 PKT pass
 
 | Area | Final status |
