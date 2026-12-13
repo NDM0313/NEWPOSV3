@@ -1,5 +1,29 @@
 # Stock report repair — 2026-12-12
 
+## FINAL STATUS — 2026-12-13 13:22 PKT pass
+
+| Area | Final status |
+|---|---|
+| Frontend | DEPLOYED `b5c0ac94` (main) on VPS `erp-frontend`. |
+| Posting migration `migrations/20261212210000_complete_sale_stock_posting_finish.sql` | APPLIED to production (dinserver `supabase-db`) 2026-12-13 ~13:05 PKT. Not recorded in `supabase_migrations.schema_migrations` (latest there: `20260924094716`); identified by the live function comment and body: `complete_sale_stock_posting(uuid)` and `_sale_stock_completion_insert(uuid,uuid,uuid,uuid,numeric,numeric,uuid,numeric,numeric,boolean)`, trigger `sale_final_stock_movement_trigger` now AFTER UPDATE only. |
+| Historical repair SL-0031 + SL-0032 (`04` with `EXCLUDE_SL0028=1`) | APPLIED. 0014 = 28,730.17 (29), 0003-3 = 397.50 (33), variation df6daa8a = 2,296.35 (9). |
+| Cache `06` | APPLIED for the affected rows only. |
+| RLS `08` | APPLIED; `09` passed. |
+| SL-0028 | ON HOLD (owner choice). It has 0 stock movements. |
+| Key rotation, firewall, backups / infra | SEPARATE PHASE. Not done, not approved. |
+| PR #36 | Not merged. This branch is documentation and scripts only. |
+
+**Checkpoint before the DB gates:** `/home/ndm313/m70q/checkpoints/20261213-1304-pre-db-gates/`, `prod_postgres.dump` sha256 `0ae6cc6f51301035f51ee8d9a8298e4a7c3a282298363d79dae586ac7fd036fe`, SHA256SUMS verified.
+
+**Final read-only verification (13:22 PKT request): NOT RUN — BLOCKED.** The NDM PC and the Mac were both offline, so the live DB could not be reached. Not checked: the 12 reporting queries against the pre-apply baseline, and the 80 protected variation-grain mismatches. The checkpoint itself holds no saved output of the 12 queries; its baseline is counts and md5s.
+
+**Frontend b5c0ac94 posting path vs the applied migration (code read, no deploy):**
+- The deployed app never calls `complete_sale_stock_posting`. Stock is posted by the DB trigger on status UPDATE to final, plus the app's idempotent `syncSaleStockForDocument` (Z1) after create and update.
+- Finalize (draft/quotation/order → final): UPDATE to final fires the trigger. Compatible.
+- Direct-final create (invoice/POS): header inserted as final, lines after. The trigger is now UPDATE-only, so the DB posts nothing; Z1 posts the gap afterwards (background on create). Works only if Z1 runs.
+- Cancel: `saleService.updateSaleStatus` reverses only movements with `movement_type = 'sale'` (exact, case-sensitive). The repair rows for SL-0031/SL-0032 were inserted as `'SALE'`, and the trigger does not act on cancel. **Incompatibility:** cancelling SL-0031 or SL-0032 would likely not return their stock. Not fixed.
+- Re-finalize (cancel → restore → final): the trigger calls `complete_sale_stock_posting`, whose final branch counts only `sale` movements and ignores `SALE_CANCELLED` reversals, so the gap is 0. **Likely incompatibility:** a re-finalized sale is not deducted again. Z1 has the same logic. Not fixed.
+
 ## Production DB gates — applied 2026-12-13 13:04 PKT (owner-approved a–d)
 
 **Status: COMPLETE.** Target confirmed live: dinserver `supabase-db` (auth refresh tokens today, envoy traffic); VPS DB stale (last sale Oct 2026), untouched. Scripts at 63ca8f5b (SQL identical to 715796ed).
@@ -17,7 +41,7 @@
 
 **Rollback (if ever needed):** 10 (RLS), 11 (cache), 07 (repair), previous migration 20261212190000. SL-0028 is still excluded (owner choice). Not done: key rotation, firewall, backups/infra.
 
-**Verdict: INVENTORY_CORE_FULL_STAGING_BLOCKED**
+**Verdict (historical, 2026-12-13 early): INVENTORY_CORE_FULL_STAGING_BLOCKED.** Superseded by FINAL STATUS above.
 
 | # | Area | Status |
 |---|---|---|
@@ -28,9 +52,9 @@
 | 5 | Role and RLS recovery | PARTIAL. Platform roles come from init. `n8n_ig_migration` and `n8n_evo_mirror` and four policies do not. `ensure_rls` needs a `postgres` restore or a recreate. |
 | 6 | Network security | BLOCKED. Database and admin ports are open on the home LAN. ufw is inactive. An outside test was inconclusive. The `erp-stage` gateway can sign production storage. Firewall is not enabled. |
 | 7 | Isolated real-auth staging | BLOCKED. Compose is written and not started. The `erp-db` stack is not isolated. |
-| 8 | Inventory core integration | PARTIAL. The reporting frontend is deployed at `cf7e1cb4`. The quantity-gap posting function is not on production. |
-| 9 | Historical repair readiness | PARTIAL. The three-item package rehearsed on `stock_report_repair_rehearsal` and refuses every other database. Not run on production. The 80 grain mismatches are not in it. |
-| 10 | Cache repair readiness | BLOCKED. Separate from the movement repair. Not run. |
+| 8 | Inventory core integration | DONE (updated 13:22 PKT). Frontend `b5c0ac94` deployed. Posting migration `20261212210000` applied to production. See the cancel / re-finalize findings in FINAL STATUS. |
+| 9 | Historical repair readiness | DONE for SL-0031 and SL-0032 (updated 13:22 PKT), applied on production with `EXCLUDE_SL0028=1`. SL-0028 on hold. The 80 grain mismatches are not in it. |
+| 10 | Cache repair readiness | DONE for the affected rows (updated 13:22 PKT): `06` applied on production. |
 
 The 2026-12-13 00:46 PKT server pass is now in `docs/safety/BACKUP_HARDENING_PLAN.md`: 269 backup-folder entries and about 160 GB, of which about 135 GB is Studio build output; Bunny retention is 7 days, Sunday weeklies 28 days, and month-start copies 90 days; `gpg` is installed and `age` is not; 12 storage buckets with two file/record mismatches. No deletion and no firewall change was made.
 
@@ -63,7 +87,7 @@ Not applied to production: the posting migration, the three-sale repair, cache r
 
 ## Staging run 2
 
-**Status: COMPLETE.** Real-auth isolated staging, after `5fbc439d`, `8ff550ec`, and `63ca8f5b`. Not applied to production. Nothing merged.
+**Status: COMPLETE.** Real-auth isolated staging, after `5fbc439d`, `8ff550ec`, and `63ca8f5b`. Later applied to production on 2026-12-13 ~13:05 PKT (see FINAL STATUS). PR #36 not merged.
 
 `5fbc439d` fixes the `04` snapshot so product 0014 is one row, and `04` refuses when both SL-0028 flags are set. `8ff550ec` makes `07` stop when there is nothing to roll back and clear its snapshot. `63ca8f5b` makes `11` clear its snapshot after use.
 
@@ -75,20 +99,20 @@ Not applied to production: the posting migration, the three-sale repair, cache r
 - Untouched: journals, payments, IBRAHIM, and the 80 grain mismatches.
 - `erpstg` is torn down.
 
-## Production gates — READY_FOR_APPROVAL
+## Production gates — final status (updated 13:22 PKT; was READY_FOR_APPROVAL)
 
 | Item | Status |
 |---|---|
 | Staging scripts | COMPLETE. See staging run 2. |
-| Posting migration | READY_FOR_APPROVAL. Not applied to production. |
-| 3-item repair, including the SL-0028 owner choice | READY_FOR_APPROVAL. Not executed on production. |
-| Cache `06` | READY_FOR_APPROVAL. Not executed on production. |
-| RLS `08` | READY_FOR_APPROVAL. Not applied to production. |
-| PR #38 merge | READY_FOR_APPROVAL. `sync/main-reporting` at `f7fba863`. Not merged. A push to main today still runs `deploy.sh`. |
-| PR #39 frontend | READY_FOR_APPROVAL. `cursor/shared-txn-refs-4711` at `5bc68f3b`. Not merged and not deployed. |
-| Key rotation | READY_FOR_APPROVAL. `prod service_role` is still in `stacks/erp-db/.env`. The `erp-stage-gateway` container is now absent from dinserver. It was stopped at 02:40 PKT and later removed by an unknown party. |
+| Posting migration | APPLIED to production 2026-12-13 ~13:05 PKT. |
+| Repair SL-0031 + SL-0032 (`EXCLUDE_SL0028=1`) | APPLIED to production. SL-0028 on hold. |
+| Cache `06` | APPLIED to production. |
+| RLS `08` | APPLIED to production; `09` passed. |
+| PR #38 merge | MERGED (`17393939`). Was: READY_FOR_APPROVAL. `sync/main-reporting` at `f7fba863`. Not merged. A push to main today still runs `deploy.sh`. |
+| PR #39 frontend | MERGED into main as `b5c0ac94` and deployed. Was: READY_FOR_APPROVAL. `cursor/shared-txn-refs-4711` at `5bc68f3b`. Not merged and not deployed. |
+| Key rotation | SEPARATE PHASE, not approved. `prod service_role` is still in `stacks/erp-db/.env`. The `erp-stage-gateway` container is now absent from dinserver. It was stopped at 02:40 PKT and later removed by an unknown party. |
 
-## Owner decisions — do not repair yet
+## Owner decisions — do not repair yet (historical; SL-0031/SL-0032 were later repaired, SL-0028 on hold)
 
 Isolated staging from the `20261213-0235` checkpoint, recorded only:
 
@@ -110,18 +134,18 @@ Backup restoration of `erp_backup_20261212_030001.tar.gz` is verified. See `docs
 What did run here, on isolated local databases:
 
 - Sale header and lines were committed in separate transactions. The header insert posted nothing. Completion then posted two lines of the same product (3.5 and 4.0) and skipped a null quantity instead of turning it into 1. A retry posted nothing more. Sum was −7.5.
-- The deferred header trigger is removed from `migrations/20261212190000_sale_final_stock_on_insert.sql`. The app calls `complete_sale_stock_posting` after the lines exist. That migration is not applied to production.
+- The deferred header trigger is removed from `migrations/20261212190000_sale_final_stock_on_insert.sql`. The app calls `complete_sale_stock_posting` after the lines exist. (Historical: later, `20261212210000` was applied to production. Note: deployed b5c0ac94 does not call the RPC; it relies on the trigger and Z1 sync.)
 - The three-item repair was rehearsed on `stock_report_repair_rehearsal` with synthetic rows using the confirmed ids. Preflight, backup (`sha256 ea237e59997f8a074c47770fa0e339327d0ee8e1781a9ba74a168daec10b7f99`), apply, repeat apply (0 new rows), verify (velvet 27004.57, TR 397.50), cache update to those ledger totals, rollback, and verify of the original 30988.67 and 733.50 all succeeded. The dump was restored into `stock_report_restore_rehearsal` and the restore checks passed. That dump is not a production backup and is not in git.
 - SL-0028 shipping is `pending`. The rehearsal did not invent packing. Production cache gaps remain: 0014 quantity is 279 below the pre-repair ledger, with boxes −1 and pieces −210; 0017-1 is 560 below, with boxes −2 and pieces −35. Cache repair stays a separate closed gate.
 - Dinserver restore test 2026-12-13 00:12–00:32 PKT passed for the Supabase database. Archive `bunny-backups:daily/erp_backup_20261212_030001.tar.gz`, 1,826,244,493 bytes, sha256 `9f0eab3660b161fe57ca600f612938853deba0d5cc56e910e2e04ddfc8fd1509`. Throwaway container, network none, then removed. Schema counts matched live. Trial balance difference 0.00. As-of the dump (2026-12-11 22:00:01 UTC), row counts matched a read-only live query. DIN CHINA 0014 was 37,209.27 at the dump and is 30,988.67 live now; 0003-3 was 1,284.80 and is 733.50 live now. The gap is movement after the dump. Follow-up gates, not approved: roles `n8n_ig_migration` and `n8n_evo_mirror` (four policies), recreate `ensure_rls` or restore as `postgres`, storage files still absent, no PITR, and 16 foreign-key orphans in the `erp_core` dump. PITR remains off. The `erp-db` stack is not isolated staging.
 
-Production gates 1 through 5 stay closed. Backup activation is also not approved.
+Production gates 1 through 5 stay closed. Backup activation is also not approved. (Historical: gates 1–5 were later done except SL-0028; see FINAL STATUS.)
 
 The earlier local staging note below is kept as history. It is not this verdict.
 
 Phase 2 was run in production read-only at 2026-12-12 18:17:54 UTC (23:17 PKT). The capture is `prod_phase2_output.txt`. Phase 2b was run at 23:23 PKT. The capture is `prod_phase2b_output.txt`. Both sessions ended `ROLLBACK` with no errors.
 
-Approval gates, each still closed for production:
+Approval gates, each still closed for production (historical; see FINAL STATUS):
 
 1. Frontend and reporting deployment — not approved.
 2. RPC and schema migration — written, applied only on local `stock_report_staging`.
@@ -129,7 +153,7 @@ Approval gates, each still closed for production:
 4. Historical stock repair — `OPTIONAL_missing_sale_movements_NOT_TO_RUN.sql` names the three missing lines and ends `ROLLBACK`. A run against staging without the confirm setting was refused. It was not run against production.
 5. Cache reconciliation — draft covers only 0014 and 0017-1. Not run.
 
-The stock-report quantity fix stays in this branch and is not merged or deployed.
+The stock-report quantity fix stays in this branch and is not merged or deployed. (Historical: the reporting frontend was later deployed as `b5c0ac94`.)
 
 ## Phase 2 facts (2026-12-12 18:17 UTC)
 
@@ -333,14 +357,20 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 ## Remaining blockers
 
 1. Do not run the cache repair, and do not insert sale movements, without a separate approval. The only confirmed missing lines are SL-0028 item `06070a64-770b-4263-92b3-226556ab3f95` (1,725.60), SL-0031 item `02469151-3a15-4880-bbbc-3f3a3556f41c` (2,258.50), and SL-0032 item `b1094207-be44-429f-bef0-ed87de3ba322` (336.00). The other 80 classified rows are grain mismatches. Cache repair, if later approved, is only 0014 and 0017-1.
-2. Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` or `20261212190000_sale_final_stock_on_insert.sql` to production until those gates are approved. Both are on local `stock_report_staging` only. The insert trigger does not backfill the three invoices.
+2. (Historical.) Do not apply `20261212170000_stock_report_lifecycle_rpc.sql` or `20261212190000_sale_final_stock_on_insert.sql` to production until those gates are approved. Later: `20261212210000_complete_sale_stock_posting_finish.sql` was applied with approval. Both are on local `stock_report_staging` only. The insert trigger does not backfill the three invoices.
 3. Supplier and worker consolidation data, and the completed IBRAHIM repair, were not touched.
 
-## Rollback
+## Rollback (updated 2026-12-13 13:22 PKT)
 
-- Leave production on frontend SHA `fdd3c17dae920b9947778f2e68ec508b78594905` until this PR is accepted.
-- If this frontend is deployed and must be undone, redeploy that SHA. It matches main `078e4965` for application code.
-- If the migration has been applied and must be undone, run only the `DROP FUNCTION` / `DROP INDEX` statements in the migration header. Those statements do not change stock, sales, purchases, balances, or journals.
+Each step needs owner approval. Run in reverse order of applying:
+
+1. **App:** roll `erp-frontend` back to image `erp-frontend:cf7e1cb4` or `erp-frontend:prev` (both `8ec060b74d89`, release `cf7e1cb4`). Recreate only `erp-frontend`.
+2. **RLS:** `staging-run/10_rls_rollback.sql` with `-v ALLOW_RLS_ROLLBACK=yes` restores the policies saved in `erp_repair.erp_rls_policy_snapshot`.
+3. **Cache:** `staging-run/11_cache_rollback.sql` restores the `06` cache snapshot (one-shot; stops if the snapshot is missing).
+4. **Repair:** `staging-run/07_three_item_rollback.sql` with `-v ALLOW_THREE_ITEM_ROLLBACK=yes` deletes the 2 repair movements and restores the `04` balance snapshot.
+5. **Posting migration:** `staging-run/02_posting_rollback.sql`, which re-applies `migrations/20261212190000_sale_final_stock_on_insert.sql` (previous function body). It deletes no stock rows.
+
+Before any DB rollback, take a fresh read-only checkpoint. **Never restore a full dump over production**: newer transactions after 13:04 PKT would be lost. Restore only into a throwaway container for comparison.
 
 ## Update 2026-12-13 13:00 PKT: frontend released, database gates still on hold
 
@@ -356,6 +386,6 @@ The old report downloads movement rows to the browser and can stop at the PostgR
 
 **SL-0028 is excluded by the owner.** A later repair uses `-v EXCLUDE_SL0028=1`, which posts only SL-0031 and SL-0032. Staging balances for that case: 0014 = 28,730.17 (29 movements), 0003-3 = 397.50, variation df6daa8a = 2,296.35.
 
-**Still on hold, each needing its own approval:** RLS 08, the posting migration, the 2-item repair, cache 06, and service_role key rotation.
+**Still on hold, each needing its own approval:** RLS 08, the posting migration, the 2-item repair, cache 06, and service_role key rotation. (Superseded at ~13:05 PKT: the four DB gates were approved and applied; SL-0028 and key rotation remain on hold.)
 
 **Owner decisions still open:** the shipping_status = pending question for SL-0028, the SL-0028 future repair, the PR #36 script fixes (`5fbc439d`, `8ff550ec`, `63ca8f5b`) to review and merge, closing PR #39 (its commits are already in main), and why the GitHub runner cannot reach the VPS on port 22.
