@@ -704,7 +704,7 @@ export const FullStockLedgerView: React.FC<FullStockLedgerViewProps> = ({
           <div className="bg-card border border-red-800 p-4 rounded-lg">
             <div className="flex items-center gap-2 mb-2">
               <ArrowUpRight size={16} className="text-red-400" />
-              <span className="text-xs text-muted-foreground uppercase font-bold tracking-wider">Total Sold</span>
+              <span className="text-xs text-muted-foreground uppercase font-bold tracking-wider">Net sold</span>
             </div>
             <span className="text-2xl font-bold text-red-400 tabular-nums">{formatQty(totals.totalSold)}</span>
             {enablePacking && (totals.totalSoldBox !== 0 || totals.totalSoldPiece !== 0) && (

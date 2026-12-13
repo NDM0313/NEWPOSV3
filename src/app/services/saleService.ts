@@ -334,6 +334,22 @@ function sanitizeSalesListSearch(raw?: string | null): string {
     .slice(0, 100);
 }
 
+/** Idempotent stock completion after sale lines exist. Does not delete the sale on failure. */
+export async function completeSaleStockPosting(saleId: string): Promise<{ posted: number | null; error: string | null }> {
+  const { data, error } = await supabase.rpc('complete_sale_stock_posting', { p_sale_id: saleId });
+  if (error) {
+    const msg = String(error.message || '');
+    const missing = error.code === 'PGRST202' || error.code === '42883' || /does not exist|could not find the function/i.test(msg);
+    return {
+      posted: null,
+      error: missing
+        ? 'Stock posting function is not installed. The sale was saved. Retry after the posting migration is approved.'
+        : msg,
+    };
+  }
+  return { posted: Number(data ?? 0), error: null };
+}
+
 export const saleService = {
   // Create sale with items. options.allowNegativeStock from caller (context or DB) — allow if either says true.
   async createSale(sale: Sale, items: SaleItem[], options?: CreateSaleOptions) {
@@ -516,6 +532,12 @@ export const saleService = {
       );
     }
 
+    let stockPostingError: string | null = null;
+    if (canPostStockForSaleStatus(String(saleData.status || sale.status || ''))) {
+      const posted = await completeSaleStockPosting(String(saleData.id));
+      stockPostingError = posted.error;
+    }
+
     void auditLogService.logSaleAction(sale.company_id, saleData.id, 'created', {
       invoice_no: saleData.invoice_no,
       draft_no: (saleData as any).draft_no,
@@ -526,6 +548,7 @@ export const saleService = {
     // Slim return: avoid nested products/variations re-fetch (list/edit load full sale later).
     return {
       ...saleData,
+      stockPostingError,
       items: items.map((it) => ({ ...it, sale_id: saleData.id })),
     };
   },
@@ -1289,6 +1312,10 @@ export const saleService = {
       postSaleDocumentAccounting(id).catch((err: any) =>
         console.warn('[saleService] updateSale document posting engine failed (non-critical):', err?.message)
       );
+      const posted = await completeSaleStockPosting(id);
+      if (posted.error) {
+        console.warn('[saleService] stock completion after final:', posted.error);
+      }
     } else if (
       canPostAccountingForSaleStatus(newStatus) &&
       canPostAccountingForSaleStatus(prevStatus) &&

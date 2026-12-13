@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
 # ERP Database Backup Script
+# Not the live dinserver job. That job is /home/ndm313/m70q/scripts/daily_backup.sh at 03:00.
+# Do not add this file to cron.
 # - Daily: incremental/nightly dump
 # - Weekly: full dump (same command, different name; run from cron with WEEKLY=1)
 # - Retention: keep last 30 days of backups
@@ -41,7 +43,11 @@ else
   exit 1
 fi
 
-echo "[$(date -Iseconds)] Pruning backups older than $RETENTION_DAYS days"
-find "$BACKUP_DIR" -name 'db_daily_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
-find "$BACKUP_DIR" -name 'db_full_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
-echo "[$(date -Iseconds)] Backup and prune finished"
+if [ "${ERP_BACKUP_PRUNE_APPROVED:-}" = "YES" ]; then
+  echo "[$(date -Iseconds)] Pruning backups older than $RETENTION_DAYS days"
+  find "$BACKUP_DIR" -name 'db_daily_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
+  find "$BACKUP_DIR" -name 'db_full_*.sql.gz' -mtime +"$RETENTION_DAYS" -delete
+else
+  echo "[$(date -Iseconds)] Prune skipped. Set ERP_BACKUP_PRUNE_APPROVED=YES only after a retention approval."
+fi
+echo "[$(date -Iseconds)] Backup finished"

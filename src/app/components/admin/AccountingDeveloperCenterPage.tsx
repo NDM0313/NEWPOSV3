@@ -27,6 +27,7 @@ import { RepairQueueTab } from '@/app/components/admin/developer-center/RepairQu
 import { RepairQueueProvider } from '@/app/components/admin/developer-center/RepairQueueContext';
 import { OpeningBalanceToolsTab } from '@/app/components/admin/developer-center/OpeningBalanceToolsTab';
 import { AuditLogTab } from '@/app/components/admin/developer-center/AuditLogTab';
+import { SafetyRecoveryTab } from '@/app/components/admin/developer-center/SafetyRecoveryTab';
 
 function readUrlState(): { tab: DeveloperCenterTabId; query: string } {
   if (typeof window === 'undefined') return { tab: 'coa', query: '' };
@@ -170,6 +171,7 @@ export default function AccountingDeveloperCenterPage() {
               {t.label}
             </TabsTrigger>
           ))}
+          <TabsTrigger value="safety">Safety</TabsTrigger>
           {PHASE_DE_TABS.map((t) => (
             <TabsTrigger key={t.id} value={t.id}>
               {t.label}
@@ -224,6 +226,9 @@ export default function AccountingDeveloperCenterPage() {
 
         <TabsContent value="audit">
           <AuditLogTab companyId={companyId} />
+        </TabsContent>
+        <TabsContent value="safety">
+          <SafetyRecoveryTab />
         </TabsContent>
       </Tabs>
       </RepairQueueProvider>

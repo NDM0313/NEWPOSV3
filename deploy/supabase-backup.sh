@@ -1,4 +1,6 @@
 #!/bin/bash
+# Not the live dinserver backup. The ndm313 crontab runs
+# /home/ndm313/m70q/scripts/daily_backup.sh at 03:00. Do not schedule this file.
 # Production-safe Supabase Postgres backup
 # Runs via docker exec - no public port. UFW: 5432 never exposed.
 # Output: /opt/erp/supabase/backups/
@@ -40,6 +42,11 @@ chmod 640 "$SCHEMA_FILE"
 echo "[$(date)] Done. Files:"
 ls -lh "$FULL_FILE" "$SCHEMA_FILE"
 
-# Retention: keep 7 days
-find "$BACKUP_DIR" -name "supabase_full_*.sql.gz" -mtime +7 -delete
-find "$BACKUP_DIR" -name "supabase_schema_*.sql.gz" -mtime +7 -delete
+# Retention stays off unless the owner approves a prune. Existing files are kept.
+if [ "${ERP_BACKUP_PRUNE_APPROVED:-}" = "YES" ]; then
+  find "$BACKUP_DIR" -name "supabase_full_*.sql.gz" -mtime +7 -delete
+  find "$BACKUP_DIR" -name "supabase_schema_*.sql.gz" -mtime +7 -delete
+  echo "[$(date)] Pruned files older than 7 days because ERP_BACKUP_PRUNE_APPROVED=YES"
+else
+  echo "[$(date)] Prune skipped. Set ERP_BACKUP_PRUNE_APPROVED=YES only after a retention approval."
+fi
