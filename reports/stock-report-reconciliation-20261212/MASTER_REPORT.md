@@ -1,5 +1,22 @@
 # Stock report repair — 2026-12-12
 
+## Production DB gates — applied 2026-12-13 13:04 PKT (owner-approved a–d)
+
+**Status: COMPLETE.** Target confirmed live: dinserver `supabase-db` (auth refresh tokens today, envoy traffic); VPS DB stale (last sale Oct 2026), untouched. Scripts at 63ca8f5b (SQL identical to 715796ed).
+
+**Checkpoint:** `/home/ndm313/m70q/checkpoints/20261213-1304-pre-db-gates/` — prod_postgres.dump sha256 `0ae6cc6f51301035f51ee8d9a8298e4a7c3a282298363d79dae586ac7fd036fe` (40.3 MB, 4554 list entries), roles, records/*.csv (SL-0028/31/32 + items, 0014/0003-3, variations, inventory_balance, affected movements, policies), functions/triggers before, baseline.txt, after.txt, apply.log; SHA256SUMS verified (0 failures).
+
+| Op | Result |
+|---|---|
+| (a) Posting migration 20261212210000 | Applied; complete_sale_stock_posting + _sale_stock_completion_insert present, trigger sale_final_stock_movement_trigger. Rolled-back dry run over 267 final sales: only DIN CHINA SL-0028, SL-0031, SL-0032; nothing posted through it. |
+| (b) 03 → 04 (EXCLUDE_SL0028=1) → 05 → 04 again | 2 movements c0312258… (−2258.50, SL-0031) and c0320336… (−336, SL-0032, var df6daa8a). 0014 = 28,730.17 (29), 0003-3 = 397.50 (33), variation 2,296.35 (9). 05 = 2 rows. Second run: NO-OP exit 3. SL-0028 movements = 0. |
+| (c) 06 cache | Only affected rows: 0014 cs = ib = 28,730.17; 0003-3 cs = ib = 397.50; pv.stock 2,296.35. All other products/variations/inventory_balance md5 unchanged. |
+| (d) 08 RLS + 09 | 08 applied (policy snapshot in erp_repair), 09 passed. Read-only check: 13 users / 9 blind; blind users now see their own company's returns, foreign returns = 0 for all; JE attachments (752) visible only per company (foreign = 0). |
+
+**Baseline vs after:** journals (7428), journal lines (15574), payments, IBRAHIM contacts, credit notes (sale_returns + items), sales + items, all non-repair stock movements: md5 identical. Only diffs: DIN CHINA stock_movements 198 → 200, the 3 affected caches, and policies on the 6 tables. api.ndmcore.com answers (401 without key, as expected), erp 200.
+
+**Rollback (if ever needed):** 10 (RLS), 11 (cache), 07 (repair), previous migration 20261212190000. SL-0028 is still excluded (owner choice). Not done: key rotation, firewall, backups/infra.
+
 **Verdict: INVENTORY_CORE_FULL_STAGING_BLOCKED**
 
 | # | Area | Status |
