@@ -405,7 +405,7 @@ export const ProductLedger = () => {
         }
         const sIds = [...new Set((finalSaleItems || []).map((r: any) => r.sale_id))];
         if (sIds.length > 0) {
-          let sq = supabase.from('sales').select('id, invoice_no, invoice_date, customer_name, status, branch_id').eq('company_id', companyId).in('id', sIds).eq('status', 'final');
+          let sq = supabase.from('sales').select('id, invoice_no, invoice_date, customer_name, status, branch_id, customer_bill_ref').eq('company_id', companyId).in('id', sIds).eq('status', 'final');
           if (branchFilter) sq = sq.eq('branch_id', branchFilter);
           const { data: sales } = await sq;
           const saleMap = new Map((sales || []).map((s: any) => [s.id, s]));
@@ -421,7 +421,7 @@ export const ProductLedger = () => {
             const total = Number(si.total) || qty * saleRate;
             allRows.push({
               id: `sale-${si.sale_id}-${si.variation_id || ''}`, date: d,
-              voucherNo: sale.invoice_no || '', type: 'Sale', partyName: sale.customer_name || 'Walk-in',
+              voucherNo: [sale.invoice_no || '', sale.customer_bill_ref ? `Bill: ${sale.customer_bill_ref}` : ''].filter(Boolean).join(' / '), type: 'Sale', partyName: sale.customer_name || 'Walk-in',
               variationId: si.variation_id || undefined,
               qtyIn: 0, qtyOut: qty, purchaseRate: 0, saleRate,
               amount: qty * saleRate, discount: disc, netAmount: total,

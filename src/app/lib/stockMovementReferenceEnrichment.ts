@@ -9,6 +9,7 @@ import type { EnrichmentContext } from '@/app/lib/stockMovementReportLogic';
 export interface StockMovementRefMeta {
   invoiceNo: string;
   partyName: string | null;
+  billNo?: string | null;
 }
 
 export type StockMovementEnrichment = EnrichmentContext;
@@ -66,17 +67,29 @@ export async function fetchSaleRefs(
   ids: Set<string>,
 ): Promise<Record<string, StockMovementRefMeta>> {
   if (!ids.size) return {};
-  const { data } = await supabase
+  let data: Array<Record<string, unknown>> | null = null;
+  const rich = await supabase
     .from('sales')
-    .select('id, invoice_no, order_no, customer_name')
+    .select('id, invoice_no, order_no, customer_name, customer_bill_ref')
     .in('id', Array.from(ids));
+  if (rich.error) {
+    const plain = await supabase
+      .from('sales')
+      .select('id, invoice_no, order_no, customer_name')
+      .in('id', Array.from(ids));
+    data = (plain.data || []) as Array<Record<string, unknown>>;
+  } else {
+    data = (rich.data || []) as Array<Record<string, unknown>>;
+  }
   const map: Record<string, StockMovementRefMeta> = {};
   for (const r of data || []) {
     const invoice = String(r.invoice_no ?? '').trim();
     const order = String(r.order_no ?? '').trim();
+    const bill = String(r.customer_bill_ref ?? '').trim();
     map[String(r.id)] = {
-      invoiceNo: invoice || order || '',
+      invoiceNo: bill ? `${invoice || order || ''} / Bill: ${bill}`.trim() : (invoice || order || ''),
       partyName: String(r.customer_name ?? '').trim() || null,
+      billNo: bill || null,
     };
   }
   return map;
