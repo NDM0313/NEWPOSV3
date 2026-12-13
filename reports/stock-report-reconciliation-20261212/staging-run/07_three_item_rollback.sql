@@ -13,6 +13,17 @@ BEGIN
   IF to_regclass('erp_repair.stock_repair_20261212_balance_snapshot') IS NULL THEN
     RAISE EXCEPTION 'STOP: 04 balance snapshot is missing; refusing to delete movements';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM stock_movements
+    WHERE id IN (
+      'c0281725-0607-4000-a001-226556ab3f95',
+      'c0312258-0246-4000-a001-3f3a3556f41c',
+      'c0320336-b109-4000-a001-ed87de3ba322'
+    )
+    AND notes LIKE 'repair_run:CKPT-20261212-STOCK-36 sale_item:%'
+  ) THEN
+    RAISE EXCEPTION 'STOP: no repair movements to roll back; refusing to write a stale balance snapshot';
+  END IF;
 END $$;
 DELETE FROM stock_movements
 WHERE id IN (
@@ -49,4 +60,6 @@ BEGIN
     RAISE EXCEPTION 'STOP: 04 balance snapshot is missing; balances were not restored';
   END IF;
 END $$;
+-- One-shot: a used snapshot cannot be written back again later.
+DELETE FROM erp_repair.stock_repair_20261212_balance_snapshot;
 COMMIT;
