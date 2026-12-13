@@ -1,616 +1,221 @@
 /**
- * Stock Report Page
- * Display-only flat table showing every product/variation as its own row.
- * Summary cards: Closing Stock (cost & retail), Potential Profit, Profit Margin %.
- * Movement aggregates: Total Sold, Transferred, Adjusted per row.
+ * Stock Report page. Quantities come from the shared lifecycle contract
+ * (server aggregate when installed, otherwise ordered pages of stock_movements).
  */
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import {
-  Package, Loader2, FileBarChart, TrendingUp, DollarSign, Percent, BarChart3,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { BarChart3, Package } from 'lucide-react';
 import { Button } from '../ui/button';
-import { Badge } from '../ui/badge';
-import { cn } from '../ui/utils';
 import { useSupabase } from '../../context/SupabaseContext';
-import { useSettings } from '../../context/SettingsContext';
 import { useNavigation } from '../../context/NavigationContext';
-import {
-  inventoryService,
-  InventoryOverviewRow,
-  MovementAggregate,
-} from '../../services/inventoryService';
 import { useFormatCurrency } from '../../hooks/useFormatCurrency';
-import { exportToCSV, exportToExcel, exportToPDF, ExportData } from '../../utils/exportUtils';
-import { ListToolbar } from '../ui/list-toolbar';
-import { Pagination } from '../ui/pagination';
-import { toast } from 'sonner';
-
-// --------------- Types ---------------
-
-interface StockReportRow {
-  productId: string;
-  variationId: string | null;
-  sku: string;
-  productName: string;
-  variationLabel: string;
-  category: string;
-  unit: string;
-  sellingPrice: number;
-  purchasePrice: number;
-  currentStock: number;
-  stockValueAtCost: number;
-  stockValueAtRetail: number;
-  totalSold: number;
-  totalTransferred: number;
-  totalAdjusted: number;
-}
-
-// --------------- Component ---------------
+import { branchService } from '@/app/services/branchService';
+import { supabase } from '@/lib/supabase';
+import { STOCK_REPORT_CONTACT_SELECT } from '@/app/lib/stockReportReads';
+import { loadStockReport, type StockReportLoadResult } from '@/app/services/stockReportService';
+import { buildStockReportDrilldown, presentStockReportLoad, type StockReportLine } from '@/app/lib/stockReportLifecycle';
+import { FullStockLedgerView } from '../products/FullStockLedgerView';
+import { PdfPreviewModal, type PdfPreviewOrientation } from '@/app/components/shared/PdfPreviewModal';
+import { TabularReportPreview } from './shared/TabularReportPreview';
+import { useReportExport } from './shared/useReportExport';
+import { StockReportView } from './StockReportView';
 
 export const StockReportPage = () => {
-  const { companyId, branchId } = useSupabase();
-  const { inventorySettings } = useSettings();
+  const { companyId, branchId: contextBranch } = useSupabase();
   const { setCurrentView } = useNavigation();
   const { formatCurrency } = useFormatCurrency();
-  const enablePacking = inventorySettings.enablePacking;
-
-  // Data state
-  const [overviewRows, setOverviewRows] = useState<InventoryOverviewRow[]>([]);
-  const [aggregates, setAggregates] = useState<MovementAggregate[]>([]);
+  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'stock' });
+  const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('landscape');
+  const [branchId, setBranchId] = useState(contextBranch && contextBranch !== 'all' ? contextBranch : 'all');
+  const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
+  const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
+  const [supplierId, setSupplierId] = useState('all');
+  const [fromStart, setFromStart] = useState(true);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<StockReportLoadResult | null>(null);
+  const [ledger, setLedger] = useState<StockReportLine | null>(null);
+  const [pdf, setPdf] = useState<{ headers: string[]; rows: (string | number)[][]; stats: Array<{ label: string; value: string }> } | null>(null);
 
-  // Filter/UI state
-  const [searchTerm, setSearchTerm] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [visibleColumns, setVisibleColumns] = useState<Record<string, boolean>>({
-    sku: true, product: true, variation: true, category: true, unit: true,
-    sellingPrice: true, purchasePrice: true, currentStock: true,
-    stockValueCost: true, stockValueRetail: true,
-    totalSold: true, totalTransferred: true, totalAdjusted: true,
-  });
+  useEffect(() => {
+    setPrintOrientation(reportExport.tabularPrintOptions.orientation);
+  }, [reportExport.tabularPrintOptions.orientation]);
 
-  // --------------- Data Loading ---------------
+  useEffect(() => {
+    setBranchId(contextBranch && contextBranch !== 'all' ? contextBranch : 'all');
+  }, [contextBranch]);
 
-  const loadData = useCallback(async () => {
+  useEffect(() => {
     if (!companyId) return;
-    setLoading(true);
-    try {
-      const br = branchId === 'all' ? null : branchId || null;
-      const [overview, movAgg] = await Promise.all([
-        inventoryService.getInventoryOverview(companyId, br),
-        inventoryService.getMovementAggregates(companyId, br),
-      ]);
-      setOverviewRows(overview);
-      setAggregates(movAgg);
-    } catch (err: any) {
-      console.error('[STOCK REPORT] Load error:', err);
-      toast.error('Failed to load stock report: ' + (err.message || 'Unknown error'));
-    } finally {
+    void branchService.getBranchesCached(companyId).then((rows) => {
+      setBranches(rows.filter((b) => b.is_active !== false).map((b) => ({ id: b.id, name: b.name })));
+    }).catch(() => setBranches([]));
+    void supabase.from('contacts').select(STOCK_REPORT_CONTACT_SELECT).eq('company_id', companyId).eq('type', 'supplier').then(({ data, error: contactError }) => {
+      if (contactError || !data) {
+        setSuppliers([]);
+        return;
+      }
+      setSuppliers((data as Array<{ id: string; name: string }>).map((c) => ({ id: c.id, name: c.name || 'Supplier' })));
+    });
+  }, [companyId]);
+
+  const load = useCallback(async () => {
+    if (!companyId) {
       setLoading(false);
+      setError(null);
+      setResult(null);
+      return;
     }
-  }, [companyId, branchId]);
+    setLoading(true);
+    setError(null);
+    const loaded = await loadStockReport({
+      companyId,
+      branchId: branchId === 'all' ? null : branchId,
+      fromStart,
+      startDate: startDate || null,
+      endDate: endDate || null,
+      supplierId: supplierId === 'all' ? null : supplierId,
+    });
+    const presentation = presentStockReportLoad({ error: loaded.error, lines: loaded.lines });
+    if (presentation.state === 'error') {
+      setError(presentation.message);
+      setResult(loaded);
+      setLoading(false);
+      return;
+    }
+    setResult(loaded);
+    setError(null);
+    setLoading(false);
+  }, [companyId, branchId, fromStart, startDate, endDate, supplierId]);
+
+  useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    if (companyId) loadData();
-    else setLoading(false);
-  }, [companyId, loadData]);
+    if (companyId) void reportExport.ensureBrand();
+  }, [companyId, reportExport.ensureBrand]);
 
   useEffect(() => {
-    const refresh = () => { if (companyId) loadData(); };
+    const refresh = () => { void load(); };
     window.addEventListener('inventory-updated', refresh);
     window.addEventListener('products-updated', refresh);
     return () => {
       window.removeEventListener('inventory-updated', refresh);
       window.removeEventListener('products-updated', refresh);
     };
-  }, [companyId, loadData]);
+  }, [load]);
 
-  // --------------- Flatten rows ---------------
+  const endLabel = endDate || 'latest posted movement';
+  const scopeNote = fromStart
+    ? `Company view · from the start of the ledger through ${endLabel}. Closing stock is the live ledger when no end date is set.`
+    : `Activity ${startDate || '…'} to ${endLabel}. Opening stock is the signed ledger before the start date. Closing stock is the ledger through the end date.`;
 
-  const flatRows = useMemo(() => {
-    const aggMap = new Map<string, MovementAggregate>();
-    aggregates.forEach(a => {
-      aggMap.set(`${a.productId}:${a.variationId || ''}`, a);
-    });
-
-    const rows: StockReportRow[] = [];
-    overviewRows.forEach(product => {
-      if (product.hasVariations && product.variations?.length) {
-        product.variations.forEach(v => {
-          const agg = aggMap.get(`${product.productId}:${v.id}`) || { totalSold: 0, totalTransferred: 0, totalAdjusted: 0 };
-          const attrEntries = typeof v.attributes === 'object' && v.attributes !== null
-            ? Object.entries(v.attributes).filter(([, val]) => String(val).trim() !== '')
-            : [];
-          const attrLabel = attrEntries.map(([, val]) => val).join(' / ') || '-';
-          rows.push({
-            productId: product.productId,
-            variationId: v.id,
-            sku: v.sku || product.sku,
-            productName: product.name,
-            variationLabel: attrLabel,
-            category: product.category,
-            unit: product.unit,
-            sellingPrice: v.sellingPrice,
-            purchasePrice: v.purchasePrice,
-            currentStock: v.stock,
-            stockValueAtCost: v.stockValueAtCost,
-            stockValueAtRetail: v.retailStockValue,
-            totalSold: agg.totalSold,
-            totalTransferred: agg.totalTransferred,
-            totalAdjusted: agg.totalAdjusted,
-          });
-        });
-      } else {
-        const agg = aggMap.get(`${product.productId}:`) || { totalSold: 0, totalTransferred: 0, totalAdjusted: 0 };
-        rows.push({
-          productId: product.productId,
-          variationId: null,
-          sku: product.sku,
-          productName: product.name,
-          variationLabel: '-',
-          category: product.category,
-          unit: product.unit,
-          sellingPrice: product.sellingPrice,
-          purchasePrice: product.avgCost,
-          currentStock: product.stock,
-          stockValueAtCost: product.stockValue,
-          stockValueAtRetail: product.stock * product.sellingPrice,
-          totalSold: agg.totalSold,
-          totalTransferred: agg.totalTransferred,
-          totalAdjusted: agg.totalAdjusted,
-        });
-      }
-    });
-    return rows;
-  }, [overviewRows, aggregates]);
-
-  // --------------- Filters ---------------
-
-  const uniqueCategories = useMemo(() => {
-    const set = new Set(flatRows.map(r => r.category).filter(Boolean));
-    return Array.from(set).sort();
-  }, [flatRows]);
-
-  const filteredRows = useMemo(() => {
-    let list = flatRows;
-    if (searchTerm) {
-      const q = searchTerm.toLowerCase();
-      list = list.filter(r =>
-        r.productName.toLowerCase().includes(q) ||
-        r.sku.toLowerCase().includes(q) ||
-        r.variationLabel.toLowerCase().includes(q)
-      );
-    }
-    if (categoryFilter !== 'all') list = list.filter(r => r.category === categoryFilter);
-    if (statusFilter !== 'all') {
-      list = list.filter(r => {
-        if (statusFilter === 'Out') return r.currentStock <= 0;
-        if (statusFilter === 'Low') return r.currentStock > 0 && r.currentStock <= 5;
-        if (statusFilter === 'OK') return r.currentStock > 5;
-        return true;
-      });
-    }
-    return list;
-  }, [flatRows, searchTerm, categoryFilter, statusFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize) || 1);
-
-  const paginatedRows = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, currentPage, pageSize]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, categoryFilter, statusFilter]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
-
-  const handlePageChange = (page: number) => {
-    setCurrentPage(page);
-  };
-
-  const handlePageSizeChange = (size: number) => {
-    setPageSize(size);
-    setCurrentPage(1);
-  };
-
-  // --------------- Summary Cards ---------------
-
-  const summary = useMemo(() => {
-    const closingCost = filteredRows.reduce((s, r) => s + r.stockValueAtCost, 0);
-    const closingRetail = filteredRows.reduce((s, r) => s + r.stockValueAtRetail, 0);
-    const potentialProfit = closingRetail - closingCost;
-    const profitMargin = closingRetail > 0 ? (potentialProfit / closingRetail) * 100 : 0;
-    return { closingCost, closingRetail, potentialProfit, profitMargin };
-  }, [filteredRows]);
-
-  // --------------- Columns ---------------
-
-  const filterActiveCount = [categoryFilter !== 'all', statusFilter !== 'all'].filter(Boolean).length;
-
-  const columnsList = useMemo(() => [
-    { key: 'sku', label: 'SKU' },
-    { key: 'product', label: 'Product' },
-    { key: 'variation', label: 'Variation' },
-    { key: 'category', label: 'Category' },
-    { key: 'unit', label: 'Unit' },
-    { key: 'purchasePrice', label: 'Purchase Price' },
-    { key: 'sellingPrice', label: 'Selling Price' },
-    { key: 'currentStock', label: 'Current Stock' },
-    { key: 'stockValueCost', label: 'Value (Cost)' },
-    { key: 'stockValueRetail', label: 'Value (Retail)' },
-    { key: 'totalSold', label: 'Total Sold' },
-    { key: 'totalTransferred', label: 'Total Transferred' },
-    { key: 'totalAdjusted', label: 'Total Adjusted' },
-  ], []);
-
-  const visibleCols = columnsList.filter(c => visibleColumns[c.key] !== false).map(c => c.key);
-
-  // --------------- Export ---------------
-
-  const handleExportCSV = useCallback(() => {
-    const data: ExportData = {
-      title: 'Stock Report',
-      headers: ['SKU', 'Product', 'Variation', 'Category', 'Unit', 'Purchase Price', 'Selling Price', 'Current Stock', 'Value (Cost)', 'Value (Retail)', 'Total Sold', 'Total Transferred', 'Total Adjusted'],
-      rows: filteredRows.map(r => [
-        r.sku, r.productName, r.variationLabel, r.category, r.unit,
-        r.purchasePrice, r.sellingPrice, r.currentStock,
-        r.stockValueAtCost, r.stockValueAtRetail,
-        r.totalSold, r.totalTransferred, r.totalAdjusted,
-      ]),
-    };
-    exportToCSV(data, 'Stock_Report');
-    toast.success('CSV exported');
-  }, [filteredRows]);
-
-  const handleExportExcel = useCallback(() => {
-    const data: ExportData = {
-      title: 'Stock Report',
-      headers: ['SKU', 'Product', 'Variation', 'Category', 'Unit', 'Purchase Price', 'Selling Price', 'Current Stock', 'Value (Cost)', 'Value (Retail)', 'Total Sold', 'Total Transferred', 'Total Adjusted'],
-      rows: filteredRows.map(r => [
-        r.sku, r.productName, r.variationLabel, r.category, r.unit,
-        r.purchasePrice, r.sellingPrice, r.currentStock,
-        r.stockValueAtCost, r.stockValueAtRetail,
-        r.totalSold, r.totalTransferred, r.totalAdjusted,
-      ]),
-    };
-    exportToExcel(data, 'Stock_Report');
-    toast.success('Excel exported');
-  }, [filteredRows]);
-
-  const handleExportPDF = useCallback(() => {
-    const data: ExportData = {
-      title: 'Stock Report',
-      headers: ['SKU', 'Product', 'Variation', 'Category', 'Unit', 'Purchase Price', 'Selling Price', 'Stock', 'Value (Cost)', 'Value (Retail)', 'Sold', 'Transferred', 'Adjusted'],
-      rows: filteredRows.map(r => [
-        r.sku, r.productName, r.variationLabel, r.category, r.unit,
-        r.purchasePrice, r.sellingPrice, r.currentStock,
-        r.stockValueAtCost, r.stockValueAtRetail,
-        r.totalSold, r.totalTransferred, r.totalAdjusted,
-      ]),
-    };
-    exportToPDF(data, 'Stock_Report');
-    toast.success('PDF exported');
-  }, [filteredRows]);
-
-  // --------------- Number formatting ---------------
-
-  const fmtNum = (v: number) => Number(v).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-
-  // --------------- Render ---------------
+  const lines = error ? null : (result?.lines ?? null);
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[#0B0F19]">
-      {/* Header */}
-      <div className="shrink-0 px-6 py-4 border-b border-gray-800 flex justify-between items-start">
-        <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <FileBarChart className="text-blue-400" size={24} />
-            Stock Report
-          </h1>
-          <p className="text-sm text-gray-400 mt-0.5">Complete inventory overview with stock values and movement summary</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" className="gap-2 border-gray-700 text-gray-300" onClick={() => setCurrentView('inventory')}>
-            <Package size={16} />
-            Inventory
-          </Button>
-          <Button variant="outline" className="gap-2 border-gray-700 text-gray-300" onClick={() => setCurrentView('inventory-analytics-test')}>
-            <BarChart3 size={16} />
-            Analytics
-          </Button>
-        </div>
-      </div>
-
-      {/* Summary Cards */}
-      <div className="shrink-0 px-6 py-4 grid grid-cols-2 md:grid-cols-4 gap-4">
-        <SummaryCard
-          title="Closing Stock (Purchase Price)"
-          value={formatCurrency(summary.closingCost)}
-          icon={<DollarSign size={20} />}
-          color="blue"
-        />
-        <SummaryCard
-          title="Closing Stock (Sale Price)"
-          value={formatCurrency(summary.closingRetail)}
-          icon={<DollarSign size={20} />}
-          color="green"
-        />
-        <SummaryCard
-          title="Potential Profit"
-          value={formatCurrency(summary.potentialProfit)}
-          icon={<TrendingUp size={20} />}
-          color="emerald"
-        />
-        <SummaryCard
-          title="Profit Margin %"
-          value={`${summary.profitMargin.toFixed(2)}%`}
-          icon={<Percent size={20} />}
-          color="purple"
-        />
-      </div>
-
-      {/* Toolbar */}
-      <div className="shrink-0 border-b border-gray-800">
-        <ListToolbar
-          search={{ value: searchTerm, onChange: setSearchTerm, placeholder: 'Search by product name, SKU, or variation...' }}
-          rowsSelector={{
-            value: pageSize,
-            onChange: handlePageSizeChange,
-            totalItems: filteredRows.length,
-            options: [25, 50, 100],
-            showAllOption: false,
-          }}
-          columnsManager={{
-            columns: columnsList,
-            visibleColumns,
-            onToggle: (key) => setVisibleColumns(prev => ({ ...prev, [key]: !prev[key] })),
-            onShowAll: () => setVisibleColumns(prev => Object.fromEntries(Object.keys(prev).map(k => [k, true]))),
-          }}
-          filter={{
-            isOpen: filterOpen,
-            onToggle: () => setFilterOpen(o => !o),
-            activeCount: filterActiveCount,
-            renderPanel: () => (
-              <div className="absolute right-0 top-12 w-72 bg-gray-900 border border-gray-700 rounded-lg shadow-2xl p-4 z-50">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-sm font-semibold text-white">Filters</h3>
-                  <button onClick={() => { setCategoryFilter('all'); setStatusFilter('all'); }} className="text-xs text-blue-400 hover:text-blue-300">Clear All</button>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className="text-xs text-gray-400 block font-medium mb-1">Category</label>
-                    <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)} className="w-full rounded-md bg-gray-800 border border-gray-700 text-white text-sm px-3 py-2">
-                      <option value="all">All categories</option>
-                      {uniqueCategories.map(c => <option key={c} value={c}>{c}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs text-gray-400 block font-medium mb-1">Stock Status</label>
-                    <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="w-full rounded-md bg-gray-800 border border-gray-700 text-white text-sm px-3 py-2">
-                      <option value="all">All</option>
-                      <option value="OK">In Stock</option>
-                      <option value="Low">Low Stock</option>
-                      <option value="Out">Out of Stock</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            ),
-          }}
-          exportConfig={{
-            onExportCSV: handleExportCSV,
-            onExportExcel: handleExportExcel,
-            onExportPDF: handleExportPDF,
-          }}
-        />
-      </div>
-
-      {/* Table */}
-      <div className="flex-1 min-h-0 flex flex-col px-6 py-4">
-        <div className="flex-1 min-h-0 bg-gray-900/50 border border-gray-800 rounded-xl overflow-hidden flex flex-col">
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full min-w-[1200px] text-base leading-snug">
-              <thead className="bg-gray-950/50 border-b border-gray-800 sticky top-0 z-10">
-                <tr>
-                  {visibleCols.includes('sku') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-left min-w-[120px]">SKU</th>}
-                  {visibleCols.includes('product') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-left min-w-[180px]">Product</th>}
-                  {visibleCols.includes('variation') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-left min-w-[140px]">Variation</th>}
-                  {visibleCols.includes('category') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-left">Category</th>}
-                  {visibleCols.includes('unit') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-center">Unit</th>}
-                  {visibleCols.includes('purchasePrice') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-right">Purchase Price</th>}
-                  {visibleCols.includes('sellingPrice') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-right">Selling Price</th>}
-                  {visibleCols.includes('currentStock') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-center">Current Stock</th>}
-                  {visibleCols.includes('stockValueCost') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-right">Value (Cost)</th>}
-                  {visibleCols.includes('stockValueRetail') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-right">Value (Retail)</th>}
-                  {visibleCols.includes('totalSold') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-center">Total Sold</th>}
-                  {visibleCols.includes('totalTransferred') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-center">Total Transferred</th>}
-                  {visibleCols.includes('totalAdjusted') && <th className="px-4 py-3 text-base font-medium text-gray-400 uppercase text-center">Total Adjusted</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-800">
-                {loading ? (
-                  <tr>
-                    <td colSpan={visibleCols.length} className="px-6 py-12 text-center">
-                      <Loader2 size={40} className="mx-auto text-blue-500 animate-spin mb-2" />
-                      <p className="text-gray-400 text-sm">Loading stock report...</p>
-                    </td>
-                  </tr>
-                ) : paginatedRows.length === 0 && filteredRows.length === 0 ? (
-                  <tr>
-                    <td colSpan={visibleCols.length} className="px-6 py-12 text-center">
-                      <Package size={40} className="mx-auto text-gray-600 mb-2" />
-                      <p className="text-gray-400 text-sm">No products found</p>
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedRows.map((row, idx) => (
-                    <tr key={`${row.productId}-${row.variationId || 'base'}-${idx}`} className="hover:bg-gray-800/30 transition-colors">
-                      {visibleCols.includes('sku') && (
-                        <td className="px-4 py-3 text-gray-400 font-mono text-base whitespace-nowrap">{row.sku}</td>
-                      )}
-                      {visibleCols.includes('product') && (
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-white text-base leading-tight">{row.productName}</div>
-                        </td>
-                      )}
-                      {visibleCols.includes('variation') && (
-                        <td className="px-4 py-3">
-                          {row.variationLabel !== '-' ? (
-                            <Badge className="bg-purple-500/10 text-purple-400 border-purple-500/30 text-xs">{row.variationLabel}</Badge>
-                          ) : (
-                            <span className="text-gray-600">-</span>
-                          )}
-                        </td>
-                      )}
-                      {visibleCols.includes('category') && (
-                        <td className="px-4 py-3">
-                          <Badge className="bg-gray-700/50 text-gray-300 border-gray-600 text-xs">{row.category}</Badge>
-                        </td>
-                      )}
-                      {visibleCols.includes('unit') && (
-                        <td className="px-4 py-3 text-center text-gray-400 text-base">{row.unit}</td>
-                      )}
-                      {visibleCols.includes('purchasePrice') && (
-                        <td className={cn('px-4 py-3 text-right text-base font-medium tabular-nums', row.purchasePrice < 0 ? 'text-red-400' : 'text-green-400')}>
-                          {formatCurrency(row.purchasePrice)}
-                        </td>
-                      )}
-                      {visibleCols.includes('sellingPrice') && (
-                        <td className={cn('px-4 py-3 text-right text-base font-medium tabular-nums', row.sellingPrice < 0 ? 'text-red-400' : 'text-green-400')}>
-                          {formatCurrency(row.sellingPrice)}
-                        </td>
-                      )}
-                      {visibleCols.includes('currentStock') && (
-                        <td className="px-4 py-3 text-center">
-                          <span className={cn('font-semibold tabular-nums text-base', row.currentStock <= 0 ? 'text-red-400' : 'text-white')}>
-                            {fmtNum(row.currentStock)}
-                          </span>
-                        </td>
-                      )}
-                      {visibleCols.includes('stockValueCost') && (
-                        <td className={cn('px-4 py-3 text-right text-base font-medium tabular-nums', row.stockValueAtCost < 0 ? 'text-red-400' : 'text-green-400')}>
-                          {formatCurrency(row.stockValueAtCost)}
-                        </td>
-                      )}
-                      {visibleCols.includes('stockValueRetail') && (
-                        <td className={cn('px-4 py-3 text-right text-base font-medium tabular-nums', row.stockValueAtRetail < 0 ? 'text-red-400' : 'text-green-400')}>
-                          {formatCurrency(row.stockValueAtRetail)}
-                        </td>
-                      )}
-                      {visibleCols.includes('totalSold') && (
-                        <td className="px-4 py-3 text-center text-base tabular-nums text-gray-300">{fmtNum(row.totalSold)}</td>
-                      )}
-                      {visibleCols.includes('totalTransferred') && (
-                        <td className="px-4 py-3 text-center text-base tabular-nums text-gray-300">{fmtNum(row.totalTransferred)}</td>
-                      )}
-                      {visibleCols.includes('totalAdjusted') && (
-                        <td className="px-4 py-3 text-center text-base tabular-nums text-gray-300">
-                          <span className={row.totalAdjusted < 0 ? 'text-red-400' : row.totalAdjusted > 0 ? 'text-green-400' : ''}>
-                            {fmtNum(row.totalAdjusted)}
-                          </span>
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              {/* Table Footer Totals */}
-              {!loading && filteredRows.length > 0 && (
-                <tfoot className="bg-gray-950/70 border-t-2 border-gray-700">
-                  <tr className="font-semibold text-base">
-                    {visibleCols.includes('sku') && <td className="px-4 py-3 text-gray-300">Totals</td>}
-                    {visibleCols.includes('product') && <td className="px-4 py-3 text-gray-400">{filteredRows.length} rows</td>}
-                    {visibleCols.includes('variation') && <td className="px-4 py-3" />}
-                    {visibleCols.includes('category') && <td className="px-4 py-3" />}
-                    {visibleCols.includes('unit') && <td className="px-4 py-3" />}
-                    {visibleCols.includes('purchasePrice') && <td className="px-4 py-3" />}
-                    {visibleCols.includes('sellingPrice') && <td className="px-4 py-3" />}
-                    {visibleCols.includes('currentStock') && (
-                      <td className="px-4 py-3 text-center text-white tabular-nums">
-                        {fmtNum(filteredRows.reduce((s, r) => s + r.currentStock, 0))}
-                      </td>
-                    )}
-                    {visibleCols.includes('stockValueCost') && (
-                      <td className="px-4 py-3 text-right text-green-400 tabular-nums">
-                        {formatCurrency(filteredRows.reduce((s, r) => s + r.stockValueAtCost, 0))}
-                      </td>
-                    )}
-                    {visibleCols.includes('stockValueRetail') && (
-                      <td className="px-4 py-3 text-right text-green-400 tabular-nums">
-                        {formatCurrency(filteredRows.reduce((s, r) => s + r.stockValueAtRetail, 0))}
-                      </td>
-                    )}
-                    {visibleCols.includes('totalSold') && (
-                      <td className="px-4 py-3 text-center text-white tabular-nums">
-                        {fmtNum(filteredRows.reduce((s, r) => s + r.totalSold, 0))}
-                      </td>
-                    )}
-                    {visibleCols.includes('totalTransferred') && (
-                      <td className="px-4 py-3 text-center text-white tabular-nums">
-                        {fmtNum(filteredRows.reduce((s, r) => s + r.totalTransferred, 0))}
-                      </td>
-                    )}
-                    {visibleCols.includes('totalAdjusted') && (
-                      <td className="px-4 py-3 text-center text-white tabular-nums">
-                        {fmtNum(filteredRows.reduce((s, r) => s + r.totalAdjusted, 0))}
-                      </td>
-                    )}
-                  </tr>
-                </tfoot>
-              )}
-            </table>
+    <>
+      <StockReportView
+        lines={loading ? null : lines}
+        loading={loading}
+        error={error}
+        documentsProvided={result?.documentsProvided === true}
+        documentWarning={result?.documentWarning || null}
+        excludedNullBranchCount={result?.excludedNullBranchCount || 0}
+        nullBranchMovementCount={result?.nullBranchMovementCount || 0}
+        excludedPreCutoverCount={result?.excludedPreCutoverCount || 0}
+        scopeNote={scopeNote}
+        formatCurrency={formatCurrency}
+        branches={branches}
+        branchId={branchId}
+        onBranchId={setBranchId}
+        suppliers={suppliers}
+        supplierId={supplierId}
+        onSupplierId={setSupplierId}
+        fromStart={fromStart}
+        onFromStart={setFromStart}
+        startDate={startDate}
+        endDate={endDate}
+        onStartDate={setStartDate}
+        onEndDate={setEndDate}
+        onRetry={() => { void load(); }}
+        headerExtra={(
+          <div className="flex items-center gap-2">
+            <Button variant="outline" className="gap-2 border-border text-muted-foreground" onClick={() => setCurrentView('inventory')}>
+              <Package size={16} /> Inventory
+            </Button>
+            <Button variant="outline" className="gap-2 border-border text-muted-foreground" onClick={() => setCurrentView('inventory-analytics-test')}>
+              <BarChart3 size={16} /> Analytics
+            </Button>
           </div>
-        </div>
-      </div>
-
-      <Pagination
-        currentPage={currentPage}
-        totalPages={totalPages}
-        pageSize={pageSize}
-        totalItems={filteredRows.length}
-        onPageChange={handlePageChange}
-        onPageSizeChange={handlePageSizeChange}
+        )}
+        companyId={companyId}
+        searchDocuments={result?.drilldownInput?.documents ?? undefined}
+        onOpenLedger={setLedger}
+        loadDrilldown={async (line) => {
+          if (!result?.drilldownInput) {
+            throw new Error('Product detail is unavailable until the report loads.');
+          }
+          return buildStockReportDrilldown(
+            { productId: line.productId, variationId: line.variationId },
+            result.drilldownInput,
+          );
+        }}
+        onExportPDF={(_title, headers, rows, stats) => {
+          setPdf({ headers, rows, stats });
+          void reportExport.preparePrint().then(() => reportExport.openPreview());
+        }}
       />
-    </div>
-  );
-};
-
-// --------------- Summary Card Sub-Component ---------------
-
-const SummaryCard = ({ title, value, icon, color }: {
-  title: string;
-  value: string;
-  icon: React.ReactNode;
-  color: 'blue' | 'green' | 'emerald' | 'purple';
-}) => {
-  const colorMap = {
-    blue: 'text-blue-400 bg-blue-500/10',
-    green: 'text-green-400 bg-green-500/10',
-    emerald: 'text-emerald-400 bg-emerald-500/10',
-    purple: 'text-purple-400 bg-purple-500/10',
-  };
-  return (
-    <div className="bg-gray-900/50 border border-gray-800 rounded-xl p-4 relative overflow-hidden">
-      <div className="flex items-center gap-3">
-        <div className={cn('p-2 rounded-lg', colorMap[color])}>
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <p className="text-xs text-gray-400 font-medium truncate">{title}</p>
-          <p className="text-lg font-bold text-white mt-0.5 tabular-nums">{value}</p>
-        </div>
-      </div>
-    </div>
+      {ledger ? (
+        <FullStockLedgerView
+          isOpen
+          onClose={() => setLedger(null)}
+          productId={ledger.productId}
+          productName={ledger.productName}
+          productSku={ledger.sku}
+          variationId={ledger.variationId || undefined}
+          variationName={ledger.variationLabel}
+          currentStock={ledger.liveClosing}
+        />
+      ) : null}
+      {pdf && reportExport.previewOpen && reportExport.brand ? (
+        <PdfPreviewModal
+          open={reportExport.previewOpen}
+          onClose={reportExport.closePreview}
+          title="Stock Report"
+          documentType="ledger"
+          reference="Stock"
+          format={reportExport.printFormat}
+          orientation={printOrientation}
+          showOrientationToggle
+          onOrientationChange={setPrintOrientation}
+          fitSinglePage={pdf.rows.length <= 50}
+          pageNumbers={reportExport.tabularPrintOptions.showFooter}
+        >
+          <TabularReportPreview
+            brand={reportExport.brand}
+            title="Stock Report"
+            subtitle={scopeNote}
+            generatedAt={new Date().toLocaleString()}
+            columns={pdf.headers.map((label) => ({ key: label, label }))}
+            rows={pdf.rows}
+            fieldVisibility={reportExport.tabularPrintOptions.fieldVisibility}
+            showHeader={reportExport.tabularPrintOptions.showHeader}
+            showFooter={reportExport.tabularPrintOptions.showFooter}
+            compact={pdf.rows.length <= 50}
+            fontSize={reportExport.tabularPrintOptions.fontSize}
+            dataListFontSize={reportExport.tabularPrintOptions.dataListFontSize}
+            tableHeaderFontSize={reportExport.tabularPrintOptions.tableHeaderFontSize}
+            summaryFontSize={reportExport.tabularPrintOptions.summaryFontSize}
+            columnPaddingPx={reportExport.tabularPrintOptions.columnPaddingPx}
+            showCurrencySymbol={reportExport.tabularPrintOptions.showCurrencySymbol}
+            fontFamily={reportExport.tabularPrintOptions.fontFamily}
+            margins={reportExport.tabularPrintOptions.margins}
+            orientation={printOrientation}
+            stats={pdf.stats}
+          />
+        </PdfPreviewModal>
+      ) : null}
+    </>
   );
 };
 
