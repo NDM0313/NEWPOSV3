@@ -1,5 +1,19 @@
 # Stock report repair — 2026-12-12
 
+## SALE STOCK FORWARD FIX — APPLIED TO PRODUCTION 2026-12-13 15:34 PKT
+
+Owner approval (chat, 15:32 PKT): "checkpoint ke baad 20261213150000_sale_stock_forward_fix.sql apply karo". Fix branch commit `3bdedc5a9beda12ed8ac5e907666bbbe8da125f2`.
+
+- Checkpoint: `/home/ndm313/m70q/checkpoints/20261213-1535-pre-sale-stock-fix/` via `checkpoint_before_apply.sh` (read-only). `prod_postgres.dump` sha256 `addaf96775b80aac114d6294e61adf61b082d817800ca32b718eda8c8feffc7b` (40,577,178 bytes). `sha256sum -c` 4/4 OK; `pg_restore -l` lists 5,221 lines and includes stock_movements and sales table data.
+- Apply: `psql -v ON_ERROR_STOP=1 -1 < 20261213150000_sale_stock_forward_fix.sql` (single transaction, file sha256 `cee884c19b354c7a07639a47b5b812e4fda2b151b48f2b84a8f99aab2cc50292`, matches the pushed file size 20,336). Exit 0, no errors. Log: `/home/ndm313/m70q/applyrun-20261213/apply.log`, with pre_snapshot.txt and post_snapshot.txt beside it.
+- Post-checks (read-only):
+  - Before and after, count and md5 of every row are identical for sales (280), sales_items (419), stock_movements (1,431), journal_entries (7,454), journal_entry_lines (15,626), payments (1,479) and sale_returns (6).
+  - SL-0010, SL-0130, SL-0031, SL-0032 (and SL-0028): row md5 and movement md5 identical before and after.
+  - SL-0028 (DIN COUTURE) has 0 movements and its hold row exists. Release was NOT done.
+  - Present: functions complete_sale_stock_posting, handle_sale_final_stock_movement, _sale_stock_on_hold, _sale_line_bespoke_content, guard_sale_stock_hold, handle_sales_items_final_insert, handle_sales_items_delete_mark. Triggers on sales, sales_items (insert and delete mark) and stock_movements (hold guard) are enabled. RLS is on for both new tables, which hold 1 and 0 rows.
+  - Frontend: `https://erp.ndmcore.com/` 200 and `/m/` 200, bundle `index-pqsJbfHQ.js` (b5c0ac94). No frontend deploy. No erpstg leftovers.
+- Rollback: `fix/20261213150000_rollback.sql` (restores the exact 20261212210000 objects). It was not needed. Releasing SL-0028 still needs separate approval.
+
 ## SALE STOCK FORWARD FIX — 2026-12-13 ~15:05 PKT (staging PASS, not applied)
 
 Fix branch `cursor/sale-stock-fix-cancel-refinalize-4711` @ `3bdedc5a9beda12ed8ac5e907666bbbe8da125f2`, folder `reports/stock-report-reconciliation-20261212/fix/`: migration `20261213150000_sale_stock_forward_fix.sql` (supersedes 20261213140000), exact rollback `20261213150000_rollback.sql`, `checkpoint_before_apply.sh`, `staging_test_20261213.sh`, and README with the frontend b5c0ac94 compatibility notes.
