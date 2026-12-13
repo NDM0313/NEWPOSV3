@@ -18,6 +18,13 @@ SELECT set_config('repair.exclude_sl0028', :'EXCLUDE_SL0028', false);
 \else
 SELECT set_config('repair.exclude_sl0028', '0', false);
 \endif
+DO $$
+BEGIN
+  IF current_setting('repair.exclude_sl0028', true) = '1'
+     AND current_setting('repair.allow_pending_sl0028', true) = '1' THEN
+    RAISE EXCEPTION 'REFUSED: set only one of -v ALLOW_PENDING_SHIPPING_SL0028=1 or -v EXCLUDE_SL0028=1';
+  END IF;
+END $$;
 
 BEGIN;
 
@@ -163,7 +170,7 @@ DELETE FROM erp_repair.stock_repair_20261212_balance_snapshot;
 INSERT INTO erp_repair.stock_repair_20261212_balance_snapshot (source, row_key, product_id, qty)
 SELECT 'products.current_stock', p.id::text, p.id, p.current_stock
 FROM products p
-JOIN stock_repair_included b ON b.product_id = p.id;
+WHERE p.id IN (SELECT product_id FROM stock_repair_included);
 
 INSERT INTO erp_repair.stock_repair_20261212_balance_snapshot (source, row_key, product_id, variation_id, qty)
 SELECT 'product_variations.stock', v.id::text, v.product_id, v.id, v.stock
