@@ -54,7 +54,7 @@
     "remediation:export-prod-approval": "node scripts/ledger-remediation/export-production-remediation-approval-manifest.mjs",
     "test:bootstrap": "npx tsx --test src/app/config/moduleConfigSemantics.test.ts",
     "test:permissions": "npx tsx --test src/app/utils/checkPermission.test.ts erp-mobile-app/src/api/permissions.test.ts",
-    "test:export": "npx tsx --test src/app/export/spreadsheetEngine.test.ts",
+    "test:export": "npx tsx --test src/app/export/spreadsheetEngine.test.ts src/app/components/reports/statement-quick-view/statementQuickViewState.test.ts",
     "test:mobile:date": "npx tsx --test erp-mobile-app/src/lib/dateRangePresets.test.ts",
     "report:bootstrap-gap": "npx tsx scripts/generate-bootstrap-gap-report.ts"
   },

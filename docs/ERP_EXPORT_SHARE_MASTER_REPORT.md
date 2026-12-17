@@ -175,6 +175,27 @@ Do not run that until a newer image has actually replaced `b5c0ac94`. If `erp-fr
 - Thermal invoice print still uses the thermal path.
 - A second click while a file is preparing does not download twice.
 
+## EX22–EX35 Statement quick view
+
+Started on `cursor/account-statement-quick-view-9081`, based on PR #41. It reuses `loadPartyLedgerUnifiedMain` for a contact id. It does not add a ledger query or a second balance engine.
+
+| ID | Status | Result |
+| --- | --- | --- |
+| EX22 Audit and reuse | PARTIAL | Customers & Suppliers rows already carry `contactId`. The dialog loads the existing party-ledger main loader. Worker, cash, bank, and wallet statements are not opened from this dialog. |
+| EX23 Central provider | PARTIAL | `useStatementQuickView` and `StatementQuickViewDialog` key the session by entity id and role. |
+| EX24 Customers & Suppliers click | PARTIAL | A contact name opens the dialog. Not exercised in a browser. |
+| EX25 Parent stays mounted | PARTIAL | The dialog is a sibling. A unit test keeps the parent snapshot object. There is no browser test that the report effect does not run again. |
+| EX26 Dialog layout and focus | PARTIAL | 95vw by 90vh, Escape, and focus restore are in the component. Not verified on a device. |
+| EX27 Canonical columns | PARTIAL | The table shows the ledger row fields already returned: date, reference, type, description, debit, credit, running balance. It does not recreate the full ledger page. |
+| EX28 Other financial screens | PENDING | Only Customers & Suppliers is linked. |
+| EX29 Detail stack | PENDING | References inside the dialog are text. They do not open `TransactionDetailModal`. |
+| EX30 Export from the dialog | PARTIAL | Excel uses the PR #41 writer and the statement rows. PDF, print, and share are not separate buttons in the dialog. |
+| EX31 Scope and stale responses | PARTIAL | Company change closes the session. A unit test rejects a stale request id and a different company. Permission checks are the ones already inside the ledger loader. |
+| EX32 Match the full statement | PARTIAL | The header states that the grid's activity columns and period-end due are a different basis from the statement rows. No automated row-by-row compare against the full page. |
+| EX33 Load on click and cache | PARTIAL | The ledger loads on click, duplicate responses are dropped, and the cache holds at most 20 keys in memory. Timing was not measured. |
+| EX34 Tests | PARTIAL | Five state tests passed. The twenty browser cases, including a real remount check, were not run. |
+| EX35 This appendix | COMPLETE | This section is the EX22–EX35 record. Rollback stays the PR #41 note: do not deploy; `b5c0ac94` remains production. |
+
 ## Acceptance
 
 The branch builds, the export tests pass, Excel downloads are OOXML, CSV is a separate text format, PDF download is a PDF, and share copy does not claim delivery. Production stays on `b5c0ac94` until the owner approves EX20.
