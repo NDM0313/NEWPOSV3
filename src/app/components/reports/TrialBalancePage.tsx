@@ -20,6 +20,7 @@ import {
   type TrialBalanceArApMode,
 } from '@/app/services/accountingReportsService';
 import { exportToExcel, ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner';
 import { AccountLedgerView } from '@/app/components/accounting/AccountLedgerView';
 import {
@@ -88,6 +89,11 @@ export const TrialBalancePage: React.FC<{
   branchId?: string;
 }> = ({ startDate, endDate, branchId }) => {
   const { companyId, userRole } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId || branchId === 'all',
+  });
   const financialPrint = useFinancialReportPrint(companyId);
   const { setCurrentView } = useNavigation();
   const { formatCurrency } = useFormatCurrency();
@@ -130,6 +136,7 @@ export const TrialBalancePage: React.FC<{
       if (!companyId) setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setFetchError(null);
     (async () => {
@@ -149,6 +156,7 @@ export const TrialBalancePage: React.FC<{
           basis: previewBasis,
           presentation: tbPresentation,
         });
+        if (!ticket.isCurrent()) return;
         setMainUnifiedAccounts(unified.accounts);
         setData({
           rows: unified.rows,
@@ -156,6 +164,7 @@ export const TrialBalancePage: React.FC<{
           totalCredit: unified.totalCredit,
           difference: unified.difference,
         });
+        ticket.commit();
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to load trial balance';
         setFetchError(msg);
@@ -166,7 +175,7 @@ export const TrialBalancePage: React.FC<{
         setLoading(false);
       }
     })();
-  }, [companyId, startDate, endDate, branchId, arApMode, fetchRetryKey, previewBasis, reportReloadEpoch, tbPresentation]);
+  }, [companyId, startDate, endDate, branchId, arApMode, fetchRetryKey, previewBasis, reportReloadEpoch, tbPresentation, dataset.beginFetch]);
 
   useEffect(() => {
     if (!journalSearchEnabled || !searchTerm.trim() || !companyId) {
@@ -369,13 +378,13 @@ export const TrialBalancePage: React.FC<{
   const periodExportLabel = `${startDate} to ${endDate} · ${arApModeLabel}`;
 
   const exportPayload = useMemo(
-    () => (exportResult ? toExport(exportResult, formatCurrency, periodExportLabel) : null),
-    [exportResult, formatCurrency, periodExportLabel]
+    () => (exportResult ? { ...toExport(exportResult, formatCurrency, periodExportLabel), scope: dataset.scope } : null),
+    [exportResult, formatCurrency, periodExportLabel, dataset.scope]
   );
 
   const handleExportExcel = () => {
     if (!exportPayload) return;
-    exportToExcel(exportPayload, `Trial_Balance_GL_${startDate}_${endDate}`);
+    return exportToExcel(exportPayload, `Trial_Balance_GL_${startDate}_${endDate}`);
   };
   const handleWhatsApp = () => {
     if (!exportResult) return;

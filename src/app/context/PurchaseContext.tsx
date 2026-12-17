@@ -126,6 +126,9 @@ export interface Purchase {
 
 interface PurchaseContextType {
   purchases: Purchase[];
+  /** Company, branch, and request that produced `purchases`. Null while a fetch is in flight. */
+  datasetStamp: import('@/app/export/types').DatasetStamp | null;
+  datasetRequestId: string | null;
   loading: boolean;
   /** Increments on every successful list fetch — forces UI re-sync even when row fields look identical. */
   listEpoch: number;
@@ -159,6 +162,8 @@ export const usePurchases = () => {
       const defaultError = () => { throw new Error('PurchaseProvider not available'); };
       return {
         purchases: [],
+        datasetStamp: null,
+        datasetRequestId: null,
         loading: false,
         listEpoch: 0,
         getPurchaseById: () => undefined,
@@ -323,6 +328,9 @@ export const PurchaseProvider = ({ children }: { children: ReactNode }) => {
   // Use exported convertFromSupabasePurchase function (no need for local callback)
 
   const PAGE_SIZE = 50;
+  const [datasetStamp, setDatasetStamp] = useState<import('@/app/export/types').DatasetStamp | null>(null);
+  const [datasetRequestId, setDatasetRequestId] = useState<string | null>(null);
+  const purchaseRequestRef = React.useRef(0);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPageState] = useState(0);
   /** Prevent loadPurchases ↔ advance-repair reload loops. */
@@ -350,6 +358,12 @@ export const PurchaseProvider = ({ children }: { children: ReactNode }) => {
   // Load purchases from database (paginated)
   const loadPurchases = useCallback(async () => {
     if (!companyId) return;
+    const requestId = `purchases-${++purchaseRequestRef.current}`;
+    const fetchedCompany = companyId;
+    const fetchedBranch = branchId;
+    const allBranches = !fetchedBranch || fetchedBranch === 'all';
+    setDatasetRequestId(requestId);
+    setDatasetStamp(null);
     try {
       setLoading(true);
       const result = await purchaseService.getAllPurchases(
@@ -361,8 +375,16 @@ export const PurchaseProvider = ({ children }: { children: ReactNode }) => {
       const data = isPaginated ? (result as { data: any[]; total: number }).data : (result as any[]);
       const total = isPaginated ? (result as { data: any[]; total: number }).total : data.length;
       const converted = data.map(convertFromSupabasePurchase);
+      if (requestId !== `purchases-${purchaseRequestRef.current}`) return;
       setPurchases(converted);
       setTotalCount(total);
+      const { sealDataset } = await import('@/app/export/exportScope');
+      setDatasetStamp(sealDataset({
+        companyId: fetchedCompany,
+        branchId: fetchedBranch,
+        allBranches,
+        requestId,
+      }));
       setListEpoch((n) => n + 1);
 
       // Background: settle open dues with unapplied manual_payment advances (existing Unpaid rows).
@@ -395,10 +417,12 @@ export const PurchaseProvider = ({ children }: { children: ReactNode }) => {
     } catch (error) {
       console.error('[PURCHASE CONTEXT] Error loading purchases:', error);
       toast.error('Failed to load purchases');
+      if (requestId !== `purchases-${purchaseRequestRef.current}`) return;
       setPurchases([]);
       setTotalCount(0);
+      setDatasetStamp(null);
     } finally {
-      setLoading(false);
+      if (requestId === `purchases-${purchaseRequestRef.current}`) setLoading(false);
     }
   }, [companyId, branchId, page, applySupplierAdvancesIfPosted]);
 
@@ -1825,6 +1849,8 @@ export const PurchaseProvider = ({ children }: { children: ReactNode }) => {
 
   const value = useMemo<PurchaseContextType>(() => ({
     purchases,
+    datasetStamp,
+    datasetRequestId,
     loading,
     listEpoch,
     getPurchaseById,
@@ -1841,7 +1867,7 @@ export const PurchaseProvider = ({ children }: { children: ReactNode }) => {
     refreshPurchases: loadPurchases,
     __activate: activate,
   } as PurchaseContextType & { __activate: () => void }), [
-    purchases, loading, listEpoch, totalCount, page, setPage, getPurchaseById, createPurchase, updatePurchase,
+    purchases, datasetStamp, datasetRequestId, loading, listEpoch, totalCount, page, setPage, getPurchaseById, createPurchase, updatePurchase,
     deletePurchase, recordPayment, updateStatus, receiveStock, loadPurchases, activate,
   ]);
 

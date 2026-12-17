@@ -156,8 +156,8 @@ function expenseReceiptAttachments(expense: Pick<Expense, 'receiptUrl' | 'receip
 
 export const ExpensesDashboard = () => {
   const { formatCurrency } = useFormatCurrency();
-  const { companyId } = useSupabase();
-  const { expenses, loading, deleteExpense, cancelExpense, refreshExpenses } = useExpenses();
+  const { companyId, branchId } = useSupabase();
+  const { expenses, datasetStamp, datasetRequestId, loading, deleteExpense, cancelExpense, refreshExpenses } = useExpenses();
   const { accounts } = useAccounting();
   const {
     startDate: globalStartDate,
@@ -725,6 +725,15 @@ export const ExpensesDashboard = () => {
       e.status ?? '',
     ]),
     title: 'Expenses',
+    scope: datasetStamp && datasetRequestId ? {
+      stamp: datasetStamp,
+      live: {
+        companyId,
+        branchId: !branchId || branchId === 'all' ? null : branchId,
+        allBranches: !branchId || branchId === 'all',
+        currentRequestId: datasetRequestId,
+      },
+    } : undefined,
   });
 
   const handleExportCSV = () => {

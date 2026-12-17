@@ -46,6 +46,7 @@ import {
 } from '@/app/lib/stockMovementReportLogic';
 
 import { exportToCSV, exportToExcel } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 
 import { ReportActions } from '@/app/components/reports/ReportActions';
 
@@ -90,7 +91,17 @@ export function StockMovementHistoryReportPage({
         ? contextBranchId
         : null;
 
-  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'stock_movement_history' });
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: effectiveBranchId,
+    allBranches: effectiveBranchId == null,
+  });
+  const reportExport = useReportExport({
+    companyId,
+    documentType: 'ledger',
+    reportKind: 'stock_movement_history',
+    datasetScope: dataset.scope,
+  });
 
   const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('landscape');
 
@@ -292,6 +303,7 @@ export function StockMovementHistoryReportPage({
 
 
   const runReport = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) return;
     const err = validateFilters(filters.dateFrom, filters.dateTo);
     if (err) {
@@ -330,6 +342,7 @@ export function StockMovementHistoryReportPage({
         setPreviewSections(summarySections);
         setExportSections(summarySections);
       }
+      if (ticket.isCurrent()) ticket.commit();
     } catch (e: unknown) {
 
       const msg =
@@ -356,7 +369,7 @@ export function StockMovementHistoryReportPage({
 
     }
 
-  }, [companyId, filters, slicePage]);
+  }, [companyId, filters, slicePage, dataset.beginFetch]);
 
 
 
@@ -466,7 +479,7 @@ export function StockMovementHistoryReportPage({
 
       const rows = buildExportRows(sections);
 
-      exportToCSV(
+      return exportToCSV(
 
         {
 
@@ -475,6 +488,8 @@ export function StockMovementHistoryReportPage({
           rows: rows.map((r) => Object.values(r).map(String)),
 
           title: 'Stock Ledger by Product',
+
+          scope: dataset.scope,
 
         },
 
@@ -510,7 +525,7 @@ export function StockMovementHistoryReportPage({
 
       const rows = buildExportRows(sections);
 
-      exportToExcel(
+      return exportToExcel(
 
         {
 
@@ -519,6 +534,8 @@ export function StockMovementHistoryReportPage({
           rows: rows.map((r) => Object.values(r).map(String)),
 
           title: 'Stock Ledger by Product',
+
+          scope: dataset.scope,
 
         },
 

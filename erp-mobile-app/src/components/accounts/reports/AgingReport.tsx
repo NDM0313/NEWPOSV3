@@ -9,6 +9,9 @@ import { formatAmount } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { AgingPreviewPdf } from '../../shared/AgingPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 
 export type AgingKind = 'payables' | 'receivables';
 
@@ -34,8 +37,14 @@ export function AgingReport({
   const [data, setData] = useState<AgingData | null>(null);
   const [loading, setLoading] = useState(true);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: branchId == null || branchId === 'all',
+  });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -46,12 +55,13 @@ export function AgingReport({
     load.then((d) => {
       if (cancelled) return;
       setData(d);
+      if (ticket.isCurrent()) ticket.commit();
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [companyId, branchId, kind, reportRefreshEpoch]);
+  }, [companyId, branchId, kind, reportRefreshEpoch, dataset.beginFetch]);
 
   const title = kind === 'payables' ? 'Payables' : 'Receivables';
   const subtitle = kind === 'payables' ? 'What you owe suppliers' : 'What customers owe you';
@@ -87,7 +97,16 @@ export function AgingReport({
         title={title}
         subtitle={subtitle}
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title={title}
+            filename={kind}
+            headers={['Party', ...(data?.labels ?? []), 'Total']}
+            rows={(data?.parties ?? []).map((p) => [p.partyName, ...p.buckets, p.total])}
+          />
+        )}
         sharing={preview.loading}
         gradient={gradient}
       />

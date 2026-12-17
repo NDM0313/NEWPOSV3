@@ -8,6 +8,8 @@ import { formatAmount, dateRangeLabel } from './_shared/format';
 import { LoaderSourceBadge } from './_shared/LoaderSourceBadge';
 import { loadMobileTrialBalance } from '../../../api/unifiedReports';
 import type { TrialBalanceResult, TrialBalanceRow } from '../../../types/unifiedReports';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 
 interface TrialBalanceReportProps {
   onBack: () => void;
@@ -87,8 +89,10 @@ export function TrialBalanceReport({
   const [loaderSource, setLoaderSource] = useState<'legacy' | 'unified' | 'unavailable'>('unavailable');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const dataset = useDatasetSeal({ companyId, branchId: branchId ?? null, allBranches: !branchId || branchId === 'all' });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -103,6 +107,7 @@ export function TrialBalanceReport({
     }).then((res) => {
       if (cancelled) return;
       setData(res.data);
+      if (res.data && ticket.isCurrent()) ticket.commit();
       setLoaderSource(res.loaderSource);
       setError(res.error);
       setLoading(false);
@@ -110,7 +115,7 @@ export function TrialBalanceReport({
     return () => {
       cancelled = true;
     };
-  }, [companyId, range.from, range.to, branchId, reportRefreshEpoch]);
+  }, [companyId, range.from, range.to, branchId, reportRefreshEpoch, dataset.beginFetch]);
 
   const stats = useMemo(() => {
     if (!data || !canViewBalances) return [];
@@ -134,7 +139,18 @@ export function TrialBalanceReport({
         title="Trial Balance"
         subtitle={dateRangeLabel(range.from, range.to)}
         stats={loading ? undefined : stats}
-        rightExtras={<LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />}
+        rightExtras={(
+          <>
+            <LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />
+            <MobileExcelButton
+              scope={dataset.scope}
+              title="Trial balance"
+              filename="trial-balance"
+              headers={['Code', 'Account', 'Debit', 'Credit', 'Balance']}
+              rows={(data?.rows ?? []).map((r) => [r.account_code, r.account_name, r.debit, r.credit, r.balance])}
+            />
+          </>
+        )}
       >
         <DateRangeBar value={range} onChange={setRange} companyId={companyId} branchId={branchId} />
       </ReportHeader>

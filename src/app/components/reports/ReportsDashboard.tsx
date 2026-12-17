@@ -59,6 +59,8 @@ import { useSupabase } from '@/app/context/SupabaseContext';
 import { useGlobalFilter } from '@/app/context/GlobalFilterContext';
 import { productService } from '@/app/services/productService';
 import { exportToCSV, exportToExcel, exportToPDF, prepareExportData } from '@/app/utils/exportUtils';
+import { scopeFromStamp } from '@/app/export/exportScope';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 
 // --- Mock Data (Fallback) ---
 
@@ -204,7 +206,7 @@ export const ReportsDashboard = () => {
   const purchases = usePurchases();
   const expenses = useExpenses();
   const accounting = useAccounting();
-  const { companyId } = useSupabase();
+  const { companyId, branchId } = useSupabase();
   const globalFilter = useGlobalFilter();
   const { startDate, endDate, setCurrentModule } = globalFilter;
 
@@ -214,6 +216,20 @@ export const ReportsDashboard = () => {
 
   const [activeTab, setActiveTab] = useState('overview');
   const [products, setProducts] = useState<any[]>([]);
+  const productsDataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
+  const liveScope = (
+    stamp: typeof sales.datasetStamp,
+    requestId: string | null,
+  ) => scopeFromStamp(stamp, {
+    companyId,
+    branchId: !branchId || branchId === 'all' ? null : branchId,
+    allBranches: !branchId || branchId === 'all',
+    currentRequestId: requestId,
+  });
 
   // Filter data by global date range
   const filterByDateRange = useCallback((dateStr: string | undefined): boolean => {
@@ -227,10 +243,14 @@ export const ReportsDashboard = () => {
 
   // Load products for inventory reports
   React.useEffect(() => {
+    const ticket = productsDataset.beginFetch();
     if (companyId) {
-      productService.getAllProducts(companyId).then(setProducts).catch(console.error);
+      productService.getAllProducts(companyId).then((rows) => {
+        setProducts(rows);
+        if (ticket.isCurrent()) ticket.commit();
+      }).catch(console.error);
     }
-  }, [companyId]);
+  }, [companyId, productsDataset.beginFetch]);
 
   // Calculate real metrics (filtered by date range)
   const metrics = useMemo(() => {
@@ -323,31 +343,24 @@ export const ReportsDashboard = () => {
   }, [products]);
 
   // Export handlers
-  const handleExportPDF = () => {
-    const exportData = getCurrentReportData();
-    exportToPDF(exportData, `Reports_${activeTab}`);
-  };
-
-  const handleExportExcel = () => {
-    const exportData = getCurrentReportData();
-    exportToExcel(exportData, `Reports_${activeTab}`);
-  };
-
-  const handleExportCSV = () => {
-    const exportData = getCurrentReportData();
-    exportToCSV(exportData, `Reports_${activeTab}`);
-  };
+  const handleExportPDF = () => exportToPDF(getCurrentReportData(), `Reports_${activeTab}`);
+  const handleExportExcel = () => exportToExcel(getCurrentReportData(), `Reports_${activeTab}`);
+  const handleExportCSV = () => exportToCSV(getCurrentReportData(), `Reports_${activeTab}`);
 
   // Get current report data based on active tab
-  const getCurrentReportData = (): { headers: string[]; rows: (string | number)[][]; title?: string } => {
+  const getCurrentReportData = (): { headers: string[]; rows: (string | number)[][]; title?: string; scope?: ReturnType<typeof liveScope> } => {
     const dateRange = startDate && endDate 
       ? `${new Date(startDate).toLocaleDateString()} - ${new Date(endDate).toLocaleDateString()}`
       : 'All Time';
+    const salesScope = liveScope(sales.datasetStamp, sales.datasetRequestId);
+    const purchaseScope = liveScope(purchases.datasetStamp, purchases.datasetRequestId);
+    const expenseScope = liveScope(expenses.datasetStamp, expenses.datasetRequestId);
+    const operationalScope = salesScope && purchaseScope && expenseScope ? salesScope : undefined;
 
     switch (activeTab) {
       case 'roznamcha':
       case 'daybook':
-        return { title: '', headers: [], rows: [] };
+        return { title: '', headers: [], rows: [], scope: operationalScope };
 
       case 'overview':
         return {
@@ -360,7 +373,8 @@ export const ReportsDashboard = () => {
             ['Net Profit (operational, not GL)', `₨${metrics.netProfit.toLocaleString()}`],
             ['Expense Ratio', `${metrics.expenseRatio.toFixed(1)}%`],
             ['Sales Count', metrics.salesCount.toString()],
-          ]
+          ],
+          scope: operationalScope,
         };
 
       case 'sales':
@@ -377,7 +391,8 @@ export const ReportsDashboard = () => {
             sale.paid || 0,
             sale.due || 0,
             sale.status || ''
-          ])
+          ]),
+          scope: salesScope,
         };
 
       case 'inventory':
@@ -389,7 +404,8 @@ export const ReportsDashboard = () => {
             item.category,
             formatQty(item.stock),
             item.alert
-          ])
+          ]),
+          scope: productsDataset.scope,
         };
 
       case 'finance':
@@ -404,14 +420,16 @@ export const ReportsDashboard = () => {
             expense.status || '',
             expense.paymentMethod || '',
             expense.notes || ''
-          ])
+          ]),
+          scope: expenseScope,
         };
 
       default:
         return {
           title: `Report - ${activeTab} - ${dateRange}`,
           headers: ['Data'],
-          rows: [['No data available for export']]
+          rows: [['No data available for export']],
+          scope: operationalScope,
         };
     }
   };

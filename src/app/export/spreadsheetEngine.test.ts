@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import JSZip from 'jszip';
@@ -291,12 +290,12 @@ test('pdf download is a real multi-page PDF', async () => {
 
 test('openpyxl reads numeric, text, and date cells independently', async () => {
   const bytes = await buildXlsxBytes({
-    headers: ['Phone', 'Amount', 'When'],
-    columns: [{ text: true }, { number: true, decimals: 2 }, { date: true }],
+    headers: ['Phone', 'Amount', 'When', 'Qty', 'Rate', 'Day'],
+    columns: [{ text: true }, { number: true, decimals: 2 }, { date: true }, { number: true, decimals: 3 }, { number: true, decimals: 2 }, { date: true }],
     rows: [
-      ['03001234567', -12.5, '2026-12-17T14:30:00'],
-      ['=1+1', 0.0000001, 'Opening'],
-      ['12345678901234567890', 1, '2026-02-31'],
+      ['03001234567', -12.5, '2026-12-17T14:30:00', 1.125, 280.5, '2026-12-17'],
+      ['=1+1', 0.0000001, 'Opening', 0, 0, 'Opening'],
+      ['12345678901234567890', 1, '2026-02-31', 2, 1, '2026-02-31'],
     ],
   });
   const dir = mkdtempSync(join(tmpdir(), 'xlsx-'));
@@ -308,7 +307,7 @@ test('openpyxl reads numeric, text, and date cells independently', async () => {
 });
 
 test('mobile export engines match the web source files', () => {
-  const names = ['types.ts', 'cellClassify.ts', 'csvEngine.ts', 'xlsxEngine.ts', 'htmlEscape.ts', 'exportScope.ts', 'filename.ts', 'downloadBlob.ts', 'sharePlan.ts'];
+  const names = ['types.ts', 'cellClassify.ts', 'csvEngine.ts', 'xlsxEngine.ts', 'htmlEscape.ts', 'exportScope.ts', 'filename.ts', 'downloadBlob.ts', 'sharePlan.ts', 'useDatasetSeal.ts'];
   for (const name of names) {
     const web = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
     const mobile = readFileSync(new URL(`../../../erp-mobile-app/src/export/${name}`, import.meta.url), 'utf8');
@@ -338,4 +337,129 @@ test('scale 0, 1, 500, 1000 and 10000 rows', async () => {
     }
   }
   console.log(`EXPORT_PERF ${JSON.stringify(results)}`);
+});
+
+function walkTs(root: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'export') continue;
+      out.push(...walkTs(path));
+    } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) out.push(path);
+  }
+  return out;
+}
+
+test('every active export caller stamps the fetched dataset', () => {
+  const roots = ['src', 'erp-mobile-app/src'];
+  const callers: string[] = [];
+  for (const root of roots) {
+    for (const path of walkTs(root)) {
+      if (path.endsWith('exportUtils.ts') || path.endsWith('tabularDownload.ts') || path.includes(`${join('reports', '_shared')}`)) continue;
+      const text = readFileSync(path, 'utf8');
+      if (!/exportTo(?:Excel|CSV|PDF)\(|downloadMobileTable\(/.test(text)) continue;
+      callers.push(path);
+      assert.match(text, /useDatasetSeal|sealDataset|datasetStamp|exportScope|scope:/, path);
+    }
+  }
+  assert.ok(callers.length > 20, `expected the active screens, found ${callers.length}`);
+});
+
+test('vector and raster PDFs keep Urdu, Chinese, and mixed glyphs', async () => {
+  const samples = {
+    urdu: { title: 'روزنامچہ', headers: ['تفصیل'], rows: [['خریدار احمد'], ['ادائیگی']] },
+    chinese: { title: '日记', headers: ['说明'], rows: [['供应商'], ['人民币']] },
+    mixed: { title: 'Ledger', headers: ['Urdu', 'Chinese', 'Latin'], rows: [['خریدار', '供应商', 'INV-1']] },
+  };
+  const longRows = Array.from({ length: 40 }, (_, i) => [`ROW-${String(i).padStart(2, '0')}`]);
+  const dir = mkdtempSync(join(tmpdir(), 'pdf-glyph-'));
+  for (const [name, data] of Object.entries(samples)) {
+    const bytes = await buildTabularPdfBytes(data);
+    const file = join(dir, `vec-${name}.pdf`);
+    writeFileSync(file, bytes);
+    const text = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+    assert.equal(text.status, 0, text.stderr);
+    const hasArabic = /[\u0600-\u06FF\uFB50-\uFEFF]/.test(text.stdout);
+    const hasCjk = /[\u3400-\u9FFF]/.test(text.stdout);
+    if (name === 'urdu') assert.equal(hasArabic, true);
+    if (name === 'chinese') assert.equal(hasCjk, true);
+    if (name === 'mixed') {
+      assert.equal(hasArabic, true);
+      assert.equal(hasCjk, true);
+      assert.match(text.stdout, /INV-1/);
+    }
+  }
+  const longBytes = await buildTabularPdfBytes({ title: 'Long', headers: ['Ref'], rows: longRows });
+  const longFile = join(dir, 'vec-long.pdf');
+  writeFileSync(longFile, longBytes);
+  const longText = spawnSync('pdftotext', ['-layout', longFile, '-'], { encoding: 'utf8' });
+  assert.match(longText.stdout, /ROW-00/);
+  assert.match(longText.stdout, /ROW-39/);
+
+  const chrome = ['/usr/local/bin/google-chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((path) => {
+    try { return readFileSync(path); } catch { return false; }
+  });
+  if (!chrome) return;
+  const raster = await import('./rasterTabularPdf');
+  const html = raster.buildUnicodeTableHtml(samples.urdu);
+  assert.match(html, /خریدار احمد/);
+  const { spawn } = await import('node:child_process');
+  const port = 9876;
+  const bundle = join(dir, 'raster.js');
+  const built = spawnSync('npx', ['esbuild', 'src/app/export/rasterTabularPdf.ts', '--bundle', '--format=iife', '--global-name=Raster', `--outfile=${bundle}`, '--alias:@=./src', '--platform=browser'], { encoding: 'utf8' });
+  assert.equal(built.status, 0, built.stderr);
+  writeFileSync(join(dir, 'harness.html'), `<!doctype html><meta charset="utf-8"><script src="/raster.js"></script><script>window.run=async(d)=>{const b=await Raster.rasterTabularPdfBlob(d);const u=new Uint8Array(await b.arrayBuffer());let s='';for(const n of u)s+=String.fromCharCode(n);return btoa(s);}</script>`);
+  const server = spawn('python3', ['-m', 'http.server', String(port), '--directory', dir], { stdio: 'ignore' });
+  try {
+    const browser = spawn(chrome, ['--headless=new', '--disable-gpu', '--no-sandbox', `--remote-debugging-port=${port + 1}`, `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], { stdio: 'ignore' });
+    try {
+      let version: { webSocketDebuggerUrl: string } | null = null;
+      for (let i = 0; i < 40 && !version; i += 1) {
+        try { version = await (await fetch(`http://127.0.0.1:${port + 1}/json/version`)).json(); } catch { await new Promise((r) => setTimeout(r, 150)); }
+      }
+      assert.ok(version);
+      const ws = new WebSocket(version.webSocketDebuggerUrl);
+      let seq = 0;
+      const pending = new Map<number, (value: any) => void>();
+      const send = (method: string, params: object = {}, sessionId?: string) => new Promise<any>((resolve) => {
+        const id = ++seq;
+        pending.set(id, resolve);
+        ws.send(JSON.stringify({ id, method, params, sessionId }));
+      });
+      await new Promise((resolve) => ws.addEventListener('open', resolve));
+      ws.addEventListener('message', (ev) => {
+        const msg = JSON.parse(String(ev.data));
+        if (msg.id && pending.has(msg.id)) pending.get(msg.id)!(msg.result);
+      });
+      const created = await send('Target.createTarget', { url: `http://127.0.0.1:${port}/harness.html` });
+      const attached = await send('Target.attachToTarget', { targetId: created.targetId, flatten: true });
+      await send('Runtime.enable', {}, attached.sessionId);
+      await new Promise((r) => setTimeout(r, 400));
+      for (const [name, data] of Object.entries(samples)) {
+        const evaluated = await send('Runtime.evaluate', { expression: `window.run(${JSON.stringify(data)})`, awaitPromise: true, returnByValue: true }, attached.sessionId);
+        assert.ok(evaluated.result?.value, name);
+        const file = join(dir, `ras-${name}.pdf`);
+        writeFileSync(file, Buffer.from(evaluated.result.value, 'base64'));
+        const info = spawnSync('pdfinfo', [file], { encoding: 'utf8' });
+        assert.match(info.stdout, /Pages:\s+[1-9]/);
+        const ppm = spawnSync('pdftoppm', ['-r', '40', '-png', file, join(dir, `ras-${name}`)]);
+        assert.equal(ppm.status, 0);
+      }
+      const many = await send('Runtime.evaluate', {
+        expression: `window.run(${JSON.stringify({ title: 'Long', headers: ['Ref'], rows: Array.from({ length: 90 }, (_, i) => [`ROW-${String(i).padStart(2, '0')}`]) })})`,
+        awaitPromise: true,
+        returnByValue: true,
+      }, attached.sessionId);
+      const manyFile = join(dir, 'ras-long.pdf');
+      writeFileSync(manyFile, Buffer.from(many.result.value, 'base64'));
+      const manyInfo = spawnSync('pdfinfo', [manyFile], { encoding: 'utf8' });
+      assert.match(manyInfo.stdout, /Pages:\s+[2-9]/);
+      ws.close();
+    } finally {
+      browser.kill();
+    }
+  } finally {
+    server.kill();
+  }
 });

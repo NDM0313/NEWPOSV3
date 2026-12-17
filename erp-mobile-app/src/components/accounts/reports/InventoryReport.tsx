@@ -10,6 +10,9 @@ import { formatAmount, formatDate, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { TransactionDetailSheet } from './_shared/TransactionDetailSheet';
 
 interface InventoryReportProps {
@@ -38,6 +41,7 @@ export function InventoryReport({ onBack, companyId, user, reportRefreshEpoch = 
   const [search, setSearch] = useState('');
   const [selectedMovement, setSelectedMovement] = useState<StockMovementRow | null>(null);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
 
   useEffect(() => {
     if (!companyId) return;
@@ -45,6 +49,7 @@ export function InventoryReport({ onBack, companyId, user, reportRefreshEpoch = 
   }, [companyId, reportRefreshEpoch]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -61,13 +66,14 @@ export function InventoryReport({ onBack, companyId, user, reportRefreshEpoch = 
     ).then(({ data, error }) => {
       if (cancelled) return;
       setRows(data);
+      if (ticket.isCurrent()) ticket.commit();
       setError(error);
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [companyId, range.from, range.to, selectedProduct?.id, selectedVariationId, reportRefreshEpoch]);
+  }, [companyId, range.from, range.to, selectedProduct?.id, selectedVariationId, reportRefreshEpoch, dataset.beginFetch]);
 
   const filtered = useMemo(() => {
     return rows.filter((r) => {
@@ -122,7 +128,16 @@ export function InventoryReport({ onBack, companyId, user, reportRefreshEpoch = 
         title="Inventory Report"
         subtitle={selectedProduct ? `${selectedProduct.name} · movements & running stock` : 'Stock movements (in / out)'}
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title="Stock movements"
+            filename="stock-movements"
+            headers={['Date', 'Product', 'Type', 'Qty', 'Cost']}
+            rows={filtered.map((r) => [r.createdAt || r.date || '', r.productName, r.movementType, r.quantity, r.totalCost])}
+          />
+        )}
         sharing={preview.loading}
         gradient="slate"
       >

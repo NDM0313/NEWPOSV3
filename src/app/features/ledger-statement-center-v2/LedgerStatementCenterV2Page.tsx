@@ -59,6 +59,7 @@ import type { PdfPreviewOrientation } from '@/app/components/shared/PdfPreviewMo
 import { useReportExport } from '@/app/components/reports/shared/useReportExport';
 import { PdfPreviewModal } from '@/app/components/shared/PdfPreviewModal';
 import { exportToCSV, exportToExcel, type ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { Button } from '@/app/components/ui/button';
 import { Pagination } from '@/app/components/ui/pagination';
 import { LedgerFilterBar } from './LedgerFilterBar';
@@ -119,6 +120,7 @@ export function LedgerStatementCenterV2Page({
   periodLabel?: string;
 }) {
   const { companyId, userRole, branchId, user } = useSupabase();
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
   const { openDrawer, setCurrentView } = useNavigation();
   const reloadEpoch = useAccountingReportReload({ companyId, branchId });
   const globalFilter = useGlobalFilter();
@@ -135,7 +137,7 @@ export function LedgerStatementCenterV2Page({
   const showUnifiedPreviewTools = canAccessLedgerV2UnifiedPreview(userRole);
   const { formatCurrency } = useFormatCurrency();
   const { formatDate } = useFormatDate();
-  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'ledger' });
+  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'ledger', datasetScope: dataset.scope });
 
   const [statementType, setStatementType] = useState<LedgerStatementV2Type>('customer');
   const [entities, setEntities] = useState<LedgerEntityOption[]>([]);
@@ -406,6 +408,7 @@ export function LedgerStatementCenterV2Page({
   );
 
   const loadStatement = useCallback(async (opts?: { silent?: boolean }) => {
+    const ticket = dataset.beginFetch();
     if (!companyId || !entityId) return;
 
     const silent = Boolean(opts?.silent && hasStatementDataRef.current);
@@ -436,6 +439,7 @@ export function LedgerStatementCenterV2Page({
         entityLabel || entityId,
       );
       setResult(data);
+      if (ticket.isCurrent()) ticket.commit();
       hasStatementDataRef.current = true;
       setDocComparison(null);
 
@@ -498,7 +502,7 @@ export function LedgerStatementCenterV2Page({
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [companyId, entityId, entityLabel, statementType, fromDate, toDate, showDocComparison, showDiagnosticTools]);
+  }, [companyId, entityId, entityLabel, statementType, fromDate, toDate, showDocComparison, showDiagnosticTools, dataset.beginFetch]);
 
   useEffect(() => {
     if (statementType === 'supplier') {
@@ -774,8 +778,9 @@ export function LedgerStatementCenterV2Page({
       title: `${reportPdfTitle} — ${entityLabel}`,
       headers: snap.columns.map((c) => c.label),
       rows: [...summaryLines, ...snap.rows],
+      scope: dataset.scope,
     };
-  }, [rows, cellValue, summary, reportPdfTitle, entityLabel, visibleColumns]);
+  }, [rows, cellValue, summary, reportPdfTitle, entityLabel, visibleColumns, dataset.scope]);
 
   const pdfPreviewNode = useMemo(() => {
     if (!reportExport.brand || !summary) return null;

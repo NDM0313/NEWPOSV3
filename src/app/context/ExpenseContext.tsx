@@ -90,6 +90,8 @@ export interface Expense {
 
 interface ExpenseContextType {
   expenses: Expense[];
+  datasetStamp: import('@/app/export/types').DatasetStamp | null;
+  datasetRequestId: string | null;
   loading: boolean;
   getExpenseById: (id: string) => Expense | undefined;
   createExpense: (expense: Omit<Expense, 'id' | 'expenseNo' | 'createdAt' | 'updatedAt'> & { category: ExpenseCategory | string }, options?: { branchId?: string; payment_account_id?: string; paidToUserId?: string; expense_category_id?: string }) => Promise<Expense>;
@@ -120,6 +122,8 @@ export const useExpenses = () => {
       const defaultError = () => { throw new Error('ExpenseProvider not available'); };
       return {
         expenses: [],
+        datasetStamp: null,
+        datasetRequestId: null,
         loading: false,
         getExpenseById: () => undefined,
         createExpense: defaultError,
@@ -149,6 +153,9 @@ export const useExpenses = () => {
 
 export const ExpenseProvider = ({ children }: { children: ReactNode }) => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [datasetStamp, setDatasetStamp] = useState<import('@/app/export/types').DatasetStamp | null>(null);
+  const [datasetRequestId, setDatasetRequestId] = useState<string | null>(null);
+  const expenseRequestRef = React.useRef(0);
   const [loading, setLoading] = useState(true);
   const accounting = useAccountingOptional();
   const { companyId, branchId, user, requiresBranchSelection } = useSupabase();
@@ -260,6 +267,12 @@ export const ExpenseProvider = ({ children }: { children: ReactNode }) => {
   // Load expenses from database
   const loadExpenses = useCallback(async () => {
     if (!companyId) return;
+    const requestId = `exp-${++expenseRequestRef.current}`;
+    const fetchedCompany = companyId;
+    const fetchedBranch = branchId;
+    const allBranches = !fetchedBranch || fetchedBranch === 'all';
+    setDatasetRequestId(requestId);
+    setDatasetStamp(null);
     
     try {
       setLoading(true);
@@ -298,13 +311,21 @@ export const ExpenseProvider = ({ children }: { children: ReactNode }) => {
           if (ref) e.paymentReference = ref;
         }
       }
+      if (requestId !== `exp-${expenseRequestRef.current}`) return;
       setExpenses(mapped);
+      const { sealDataset } = await import('@/app/export/exportScope');
+      setDatasetStamp(sealDataset({
+        companyId: fetchedCompany,
+        branchId: fetchedBranch,
+        allBranches,
+        requestId,
+      }));
     } catch (error) {
       console.error('[EXPENSE CONTEXT] Error loading expenses:', error);
       toast.error('Failed to load expenses');
       setExpenses([]);
     } finally {
-      setLoading(false);
+      if (requestId === `exp-${expenseRequestRef.current}`) setLoading(false);
     }
   }, [companyId, branchId, convertFromSupabaseExpense]);
 
@@ -1034,6 +1055,8 @@ export const ExpenseProvider = ({ children }: { children: ReactNode }) => {
 
   const value = useMemo<ExpenseContextType>(() => ({
     expenses,
+    datasetStamp,
+    datasetRequestId,
     loading,
     getExpenseById,
     createExpense,
@@ -1049,7 +1072,7 @@ export const ExpenseProvider = ({ children }: { children: ReactNode }) => {
     refreshExpenses: loadExpenses,
     __activate: activate,
   }), [
-    expenses, loading, getExpenseById, createExpense, updateExpense, deleteExpense, cancelExpense,
+    expenses, datasetStamp, datasetRequestId, loading, getExpenseById, createExpense, updateExpense, deleteExpense, cancelExpense,
     approveExpense, rejectExpense, markAsPaid, getExpensesByCategory,
     getExpensesByStatus, getTotalByCategory, loadExpenses, activate,
   ]);

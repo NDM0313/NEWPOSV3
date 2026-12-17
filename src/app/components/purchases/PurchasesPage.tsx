@@ -84,6 +84,7 @@ import {
 } from '@/app/components/ui/dialog';
 import { toast } from 'sonner';
 import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { useCheckPermission } from '@/app/hooks/useCheckPermission';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { useSettings } from '@/app/context/SettingsContext';
@@ -165,6 +166,11 @@ function resolveListPaymentDue(row: Record<string, unknown>): number {
 export const PurchasesPage = () => {
   const { openDrawer } = useNavigation();
   const { companyId, branchId, user } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
   const accounting = useAccounting();
   const { canDeletePurchase } = useCheckPermission();
   const { formatCurrency } = useFormatCurrency();
@@ -568,6 +574,7 @@ export const PurchasesPage = () => {
 
   // Load purchases from Supabase
   const loadPurchases = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) return;
     
     try {
@@ -636,7 +643,9 @@ export const PurchasesPage = () => {
         };
       });
       
+      if (!ticket.isCurrent()) return;
       setPurchases(convertedPurchases);
+      ticket.commit();
     } catch (error: any) {
       console.error('[PURCHASES PAGE] Error loading purchases:', error);
       toast.error('Failed to load purchases: ' + (error.message || 'Unknown error'));
@@ -644,7 +653,7 @@ export const PurchasesPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [companyId, branchId, branchMap]);
+  }, [companyId, branchId, branchMap, dataset.beginFetch]);
 
   // Sync context purchases to local state for filtering (TASK 1 FIX - Ensure data loads on mount)
   useEffect(() => {
@@ -1913,7 +1922,8 @@ export const PurchasesPage = () => {
             const data: ExportData = {
               headers: ['PO #', 'Date', 'Supplier', 'Contact', 'Reference', 'Location', 'Items', 'Grand Total', 'Payment Due', 'Status', 'Payment Status'],
               rows: sortedPurchases.map(p => [p.poNo, p.date, p.supplier, p.supplierContact || '', p.reference || '', p.location, p.items, p.grandTotal, p.paymentDue, p.status, p.paymentStatus]),
-              title: 'Purchases'
+              title: 'Purchases',
+              scope: dataset.scope,
             };
             void exportToCSV(data, 'purchases').then(() => toast.success('Purchases CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
@@ -1921,7 +1931,8 @@ export const PurchasesPage = () => {
             const data: ExportData = {
               headers: ['PO #', 'Date', 'Supplier', 'Contact', 'Reference', 'Location', 'Items', 'Grand Total', 'Payment Due', 'Status', 'Payment Status'],
               rows: sortedPurchases.map(p => [p.poNo, p.date, p.supplier, p.supplierContact || '', p.reference || '', p.location, p.items, p.grandTotal, p.paymentDue, p.status, p.paymentStatus]),
-              title: 'Purchases'
+              title: 'Purchases',
+              scope: dataset.scope,
             };
             void exportToExcel(data, 'purchases').then(() => toast.success('Purchases Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
@@ -1929,7 +1940,8 @@ export const PurchasesPage = () => {
             const data: ExportData = {
               headers: ['PO #', 'Date', 'Supplier', 'Contact', 'Reference', 'Location', 'Items', 'Grand Total', 'Payment Due', 'Status', 'Payment Status'],
               rows: sortedPurchases.map(p => [p.poNo, p.date, p.supplier, p.supplierContact || '', p.reference || '', p.location, p.items, p.grandTotal, p.paymentDue, p.status, p.paymentStatus]),
-              title: 'Purchases'
+              title: 'Purchases',
+              scope: dataset.scope,
             };
             void exportToPDF(data, 'purchases').then(() => toast.success('Purchases PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           }

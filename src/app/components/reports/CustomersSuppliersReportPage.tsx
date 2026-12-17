@@ -31,6 +31,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { cn } from '@/app/components/ui/utils';
 import { useSupabase } from '@/app/context/SupabaseContext';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { formatAmount } from '@/app/utils/formatCurrency';
 import { toast } from 'sonner';
@@ -91,6 +92,11 @@ function parsePropDate(s: string): Date {
 
 export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: Props) {
   const { companyId } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId,
+  });
   const { formatCurrency } = useFormatCurrency();
 
   const [rows, setRows] = useState<CustomersSuppliersReportRow[]>([]);
@@ -154,6 +160,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
   const periodLabel = `${effectiveStartDate} — ${effectiveEndDate}`;
 
   const load = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setRows([]);
       setLoading(true);
@@ -170,12 +177,14 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
         contactType,
         balanceStatus,
       });
+      if (!ticket.isCurrent()) return;
       setRows(res.rows);
       setError(res.error);
+      ticket.commit();
     } finally {
       setLoading(false);
     }
-  }, [companyId, effectiveStartDate, effectiveEndDate, branchId, contactType, balanceStatus]);
+  }, [companyId, effectiveStartDate, effectiveEndDate, branchId, contactType, balanceStatus, dataset.beginFetch]);
 
   useEffect(() => {
     void load();
@@ -249,7 +258,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
 
   const handleExportCsv = () => {
     try {
-      exportCustomersSuppliersCsv(filteredRows, visibleCols, totals, formatCurrency, exportMeta);
+      return exportCustomersSuppliersCsv(filteredRows, visibleCols, totals, formatCurrency, exportMeta, dataset.scope);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'CSV export failed');
     }
@@ -258,7 +267,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
   const handleExportExcel = async () => {
     setExportBusy(true);
     try {
-      await exportCustomersSuppliersExcel(filteredRows, visibleCols, totals, formatCurrency, exportMeta);
+      await exportCustomersSuppliersExcel(filteredRows, visibleCols, totals, formatCurrency, exportMeta, dataset.scope);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Excel export failed');
     } finally {
@@ -269,7 +278,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
   const handleExportPdf = async () => {
     setExportBusy(true);
     try {
-      await exportCustomersSuppliersPdf(filteredRows, visibleCols, totals, formatCurrency, exportMeta);
+      await exportCustomersSuppliersPdf(filteredRows, visibleCols, totals, formatCurrency, exportMeta, dataset.scope);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'PDF export failed');
     } finally {

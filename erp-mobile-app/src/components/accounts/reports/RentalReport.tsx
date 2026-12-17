@@ -9,6 +9,9 @@ import { formatAmount, formatDate, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { TransactionDetailSheet } from './_shared/TransactionDetailSheet';
 
 interface RentalReportProps {
@@ -36,8 +39,10 @@ export function RentalReport({ onBack, companyId, user, reportRefreshEpoch = 0 }
   const [error, setError] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<RentalReportRow | null>(null);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -48,13 +53,14 @@ export function RentalReport({ onBack, companyId, user, reportRefreshEpoch = 0 }
     getRentalsInRange(companyId, range.from || undefined, range.to || undefined).then(({ data, error }) => {
       if (cancelled) return;
       setRows(data);
+      if (ticket.isCurrent()) ticket.commit();
       setError(error);
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [companyId, range.from, range.to, reportRefreshEpoch]);
+  }, [companyId, range.from, range.to, reportRefreshEpoch, dataset.beginFetch]);
 
   const totals = useMemo(() => {
     const total = rows.reduce((s, r) => s + r.total, 0);
@@ -78,7 +84,16 @@ export function RentalReport({ onBack, companyId, user, reportRefreshEpoch = 0 }
         title="Rental Report"
         subtitle="Bookings · pickup / return / payments"
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title="Rentals"
+            filename="rentals"
+            headers={['Date', 'Booking', 'Customer', 'Total', 'Paid', 'Due', 'Status']}
+            rows={rows.map((r) => [r.date, r.bookingNo, r.customerName, r.total, r.paid, r.due, r.status])}
+          />
+        )}
         sharing={preview.loading}
         gradient="amber"
       >

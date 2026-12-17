@@ -9,6 +9,9 @@ import { formatAmount, formatDate, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { TransactionDetailSheet } from './_shared/TransactionDetailSheet';
 
 interface SalesReportProps {
@@ -32,8 +35,14 @@ export function SalesReport({ onBack, companyId, branchId, user, isStudio, repor
   const [loading, setLoading] = useState(true);
   const [selectedRow, setSelectedRow] = useState<SalesReportRow | null>(null);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: branchId == null || branchId === 'all',
+  });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -44,13 +53,14 @@ export function SalesReport({ onBack, companyId, branchId, user, isStudio, repor
       ({ data }) => {
         if (cancelled) return;
         setRows(data);
+        if (ticket.isCurrent()) ticket.commit();
         setLoading(false);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [companyId, branchId, range.from, range.to, isStudio, reportRefreshEpoch]);
+  }, [companyId, branchId, range.from, range.to, isStudio, reportRefreshEpoch, dataset.beginFetch]);
 
   const totals = useMemo(() => {
     const total = rows.reduce((s, r) => s + r.total, 0);
@@ -75,7 +85,19 @@ export function SalesReport({ onBack, companyId, branchId, user, isStudio, repor
         title={title}
         subtitle={isStudio ? 'Studio / custom production' : 'POS & invoiced sales'}
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => {
+          assertExportScope(dataset.scope);
+          preview.openPreview();
+        }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title={title}
+            filename={isStudio ? 'studio-sales' : 'sales'}
+            headers={['Date', 'Invoice', 'Customer', 'Total', 'Paid', 'Due', 'Status']}
+            rows={rows.map((r) => [r.date, r.invoiceNo, r.customerName, r.total, r.paid, r.due, r.paymentStatus])}
+          />
+        )}
         sharing={preview.loading}
         gradient="indigo"
       >

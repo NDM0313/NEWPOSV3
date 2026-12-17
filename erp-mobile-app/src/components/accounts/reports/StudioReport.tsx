@@ -9,6 +9,9 @@ import { formatAmount, formatDate, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { TransactionDetailSheet } from './_shared/TransactionDetailSheet';
 
 interface StudioReportProps {
@@ -34,8 +37,10 @@ export function StudioReport({ onBack, companyId, user, reportRefreshEpoch = 0 }
   const [error, setError] = useState<string | null>(null);
   const [selectedRow, setSelectedRow] = useState<StudioProductionRow | null>(null);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -46,13 +51,14 @@ export function StudioReport({ onBack, companyId, user, reportRefreshEpoch = 0 }
     getStudioProductions(companyId, range.from || undefined, range.to || undefined).then(({ data, error }) => {
       if (cancelled) return;
       setRows(data);
+      if (ticket.isCurrent()) ticket.commit();
       setError(error);
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [companyId, range.from, range.to, reportRefreshEpoch]);
+  }, [companyId, range.from, range.to, reportRefreshEpoch, dataset.beginFetch]);
 
   const totals = useMemo(() => {
     const units = rows.reduce((s, r) => s + r.quantity, 0);
@@ -76,7 +82,16 @@ export function StudioReport({ onBack, companyId, user, reportRefreshEpoch = 0 }
         title="Studio Report"
         subtitle="Custom productions · cost + profit"
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title="Studio production"
+            filename="studio-production"
+            headers={['Date', 'Production', 'Product', 'Customer', 'Qty', 'Status', 'Worker cost', 'Charge']}
+            rows={rows.map((r) => [r.date, r.productionNo, r.productName, r.customerName || '', r.quantity, r.status, r.workerCost, r.customerCharge])}
+          />
+        )}
         sharing={preview.loading}
         gradient="indigo"
       >

@@ -21,6 +21,9 @@ import { formatAmount, formatDate, dateRangeLabel, displayReferenceNumber } from
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { TransactionDetailSheet } from './_shared/TransactionDetailSheet';
 import type { TransactionReferenceType } from '../../../api/transactionDetail';
 import { sortLedgerLinesAndRebuildRunningBalance } from '../../../lib/ledgerChronology';
@@ -78,6 +81,7 @@ export function AccountLedgerReport({
   /** Display order only — running balances stay chronological. Default newest-first. */
   const [dateSort, setDateSort] = useState<'asc' | 'desc'>('desc');
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
   const { openAttachmentPreview, AttachmentPreviewPortal } = useAttachmentPreview();
 
   const handleLineAttachmentPreview = async (l: LedgerLine) => {
@@ -124,6 +128,7 @@ export function AccountLedgerReport({
   }, [reportRefreshEpoch]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId || !selected) {
       setLines([]);
       setOpening(0);
@@ -132,6 +137,7 @@ export function AccountLedgerReport({
       return;
     }
     let cancelled = false;
+    let loaded = false;
     setDetailLoading(true);
     setLedgerFallbackNotice(null);
 
@@ -155,6 +161,7 @@ export function AccountLedgerReport({
           if (cancelled) return;
           if (!rpcRes.error && !isPartyGlLedgerEmptySuccess(rpcRes)) {
             setOpening(rpcRes.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(rpcRes.lines, rpcRes.openingBalance));
             setLedgerFallbackNotice(null);
             return;
@@ -170,6 +177,7 @@ export function AccountLedgerReport({
           const fbHasData = fb.lines.length > 0 || Math.abs(fb.openingBalance) >= 0.005;
           if (fbHasData) {
             setOpening(fb.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(fb.lines, fb.openingBalance));
             setLedgerFallbackNotice(
               rpcRes.error
@@ -195,6 +203,7 @@ export function AccountLedgerReport({
           if (cancelled) return;
           if (!rpcRes.error && !isPartyGlLedgerEmptySuccess(rpcRes)) {
             setOpening(rpcRes.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(rpcRes.lines, rpcRes.openingBalance));
             setLedgerFallbackNotice(null);
             return;
@@ -210,6 +219,7 @@ export function AccountLedgerReport({
           const fbHasData = fb.lines.length > 0 || Math.abs(fb.openingBalance) >= 0.005;
           if (fbHasData) {
             setOpening(fb.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(fb.lines, fb.openingBalance));
             setLedgerFallbackNotice(
               rpcRes.error
@@ -254,6 +264,7 @@ export function AccountLedgerReport({
               paymentId: r.paymentId,
             }));
             setOpening(unified.openingBalance);
+            loaded = true;
             setLines(mapped);
             setLedgerLoaderSource('unified');
             setLedgerFallbackNotice(null);
@@ -270,6 +281,7 @@ export function AccountLedgerReport({
         );
         if (cancelled) return;
         setOpening(res.openingBalance);
+        loaded = true;
         setLines(sortLedgerLinesAndRebuildRunningBalance(res.lines, res.openingBalance));
         setLedgerLoaderSource('legacy');
         setLedgerFallbackNotice(null);
@@ -280,6 +292,7 @@ export function AccountLedgerReport({
           setLedgerFallbackNotice(null);
         }
       } finally {
+        if (!cancelled && loaded && ticket.isCurrent()) ticket.commit();
         if (!cancelled) {
           setDetailLoading(false);
           setManualLedgerRefresh(false);
@@ -290,7 +303,7 @@ export function AccountLedgerReport({
     return () => {
       cancelled = true;
     };
-  }, [companyId, selected, range.from, range.to, ledgerRefreshNonce]);
+  }, [companyId, selected, range.from, range.to, ledgerRefreshNonce, dataset.beginFetch]);
 
   useEffect(() => {
     if (!selected) return;
@@ -489,14 +502,25 @@ export function AccountLedgerReport({
         title={selected.name}
         subtitle={detailSubtitle}
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
         sharing={preview.loading}
         onRefresh={() => {
           setManualLedgerRefresh(true);
           setLedgerRefreshNonce((n) => n + 1);
         }}
         refreshing={manualLedgerRefresh && detailLoading}
-        rightExtras={<LoaderSourceBadge source={ledgerLoaderSource} />}
+        rightExtras={(
+          <>
+            <LoaderSourceBadge source={ledgerLoaderSource} />
+            <MobileExcelButton
+              scope={dataset.scope}
+              title="Account ledger"
+              filename="account-ledger"
+              headers={['Date', 'Entry', 'Description', 'Debit', 'Credit', 'Balance']}
+              rows={lines.map((l) => [l.date, l.entryNo, l.description, l.debit, l.credit, l.runningBalance])}
+            />
+          </>
+        )}
       >
         <DateRangeBar
           value={range}

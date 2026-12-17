@@ -14,6 +14,7 @@ import { cn } from '@/app/components/ui/utils';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { useFormatDate } from '@/app/hooks/useFormatDate';
 import { exportToExcel } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { ledgerTransactionOpenEventDetail } from '@/app/lib/ledgerTransactionOpenRef';
 import { DateTimeDisplay } from '@/app/components/ui/DateTimeDisplay';
 
@@ -59,6 +60,7 @@ export const AccountLedgerView: React.FC<AccountLedgerViewProps> = ({
   showSourceAccountColumn = false,
 }) => {
   const { companyId } = useSupabase();
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
   const { formatCurrency } = useFormatCurrency();
   const { formatTime } = useFormatDate();
   const [ledgerEntries, setLedgerEntries] = useState<AccountLedgerEntry[]>([]);
@@ -87,6 +89,7 @@ export const AccountLedgerView: React.FC<AccountLedgerViewProps> = ({
   }, [isOpen, effectiveAccountIds.join(','), companyId, dateRange]);
 
   const loadLedger = async () => {
+    const ticket = dataset.beginFetch();
     if (!effectiveAccountIds.length || !companyId) return;
     setLoading(true);
     try {
@@ -98,7 +101,9 @@ export const AccountLedgerView: React.FC<AccountLedgerViewProps> = ({
         startDate,
         endDate
       );
+      if (!ticket.isCurrent()) return;
       setLedgerEntries(entries);
+      ticket.commit();
     } catch (error: any) {
       console.error('[ACCOUNT LEDGER] Error loading ledger:', error);
     } finally {
@@ -133,10 +138,11 @@ export const AccountLedgerView: React.FC<AccountLedgerViewProps> = ({
     : openingBalance;
 
   const handleExport = () => {
-    exportToExcel(
+    return exportToExcel(
       {
         title: `Account Ledger — ${accountCode ? accountCode + ' ' : ''}${accountName}`,
         headers: ['Date', 'Reference No', 'Description', 'Counter Account', 'Debit', 'Credit', 'Running Balance', 'Source'],
+        scope: dataset.scope,
         rows: [
           ['Opening Balance', '', '', '', '', '', openingBalance, ''],
           ...filteredEntries.map((e) => [

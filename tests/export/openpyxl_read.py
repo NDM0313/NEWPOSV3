@@ -27,4 +27,15 @@ assert ws["A3"].data_type == "s"
 assert ws["A3"].value == "=1+1"
 # Long digit id stays text.
 assert str(ws["A4"].value) == "12345678901234567890"
+assert ws["C4"].data_type == "s"
+assert ws["C4"].value == "2026-02-31"
+# Quantity and FX rate stay exact numbers.
+assert ws["D1"].value == "Qty"
+assert ws["D2"].data_type == "n"
+assert abs(ws["D2"].value - 1.125) < 1e-12
+assert ws["E2"].data_type == "n"
+assert abs(ws["E2"].value - 280.5) < 1e-9
+# Calendar date is an Excel date, not a timezone-shifted string.
+assert ws["F2"].data_type in ("n", "d")
+assert str(ws["F2"].number_format).startswith("yyyy-mm-dd")
 print("openpyxl-ok")

@@ -22,7 +22,9 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci --no-audit --no-fund
-      - name: Install independent spreadsheet reader
-        run: python3 -m pip install --user openpyxl
+      - name: Install poppler and openpyxl
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+          python3 -m pip install --user openpyxl
       - name: Export engine tests
         run: npm run test:export

@@ -8,6 +8,7 @@ import { buildXlsxBlob } from '@/app/export/xlsxEngine';
 import { downloadBlob } from '@/app/export/downloadBlob';
 import { safeExportFilename } from '@/app/export/filename';
 import { exportToCSV, type ExportData } from '@/app/utils/exportUtils';
+import type { ExportScope } from '@/app/export/types';
 
 export type CustomersSuppliersExportMeta = {
   title: string;
@@ -33,11 +34,13 @@ export function exportCustomersSuppliersCsv(
   visibleKeys: CustomersSuppliersColumnKey[],
   totals: CustomersSuppliersTotals,
   formatCurrency: (n: number) => string,
-  meta: CustomersSuppliersExportMeta
-): void {
+  meta: CustomersSuppliersExportMeta,
+  scope?: ExportScope,
+): Promise<void> {
   const data = rowsToExportData(rows, visibleKeys, formatCurrency, true);
   data.rows.push(totalsRow(visibleKeys, totals, formatCurrency, true));
-  exportToCSV(data, meta.filenameBase);
+  data.scope = scope;
+  return exportToCSV(data, meta.filenameBase);
 }
 
 export async function exportCustomersSuppliersExcel(
@@ -45,8 +48,11 @@ export async function exportCustomersSuppliersExcel(
   visibleKeys: CustomersSuppliersColumnKey[],
   totals: CustomersSuppliersTotals,
   _formatCurrency: (n: number) => string,
-  meta: CustomersSuppliersExportMeta
+  meta: CustomersSuppliersExportMeta,
+  scope?: ExportScope,
 ): Promise<void> {
+  const { assertExportScope } = await import('@/app/export/exportScope');
+  assertExportScope(scope);
   const headers = visibleKeys.map((k) => CUSTOMERS_SUPPLIERS_COLUMN_LABELS[k]);
   const body = rows.map((r) =>
     visibleKeys.map((k) => {
@@ -66,6 +72,7 @@ export async function exportCustomersSuppliersExcel(
     sheetName: 'Customers Suppliers',
     headers,
     rows: body,
+    scope,
   };
   const blob = await buildXlsxBlob(data);
   downloadBlob(blob, safeExportFilename(meta.filenameBase, 'xlsx'));
@@ -76,8 +83,11 @@ export async function exportCustomersSuppliersPdf(
   visibleKeys: CustomersSuppliersColumnKey[],
   totals: CustomersSuppliersTotals,
   formatCurrency: (n: number) => string,
-  meta: CustomersSuppliersExportMeta
+  meta: CustomersSuppliersExportMeta,
+  scope?: ExportScope,
 ): Promise<void> {
+  const { assertExportScope } = await import('@/app/export/exportScope');
+  assertExportScope(scope);
   const { jsPDF } = await import('jspdf');
   const autoTable = (await import('jspdf-autotable')).default;
 

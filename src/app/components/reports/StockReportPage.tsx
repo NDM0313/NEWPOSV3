@@ -17,15 +17,21 @@ import { FullStockLedgerView } from '../products/FullStockLedgerView';
 import { PdfPreviewModal, type PdfPreviewOrientation } from '@/app/components/shared/PdfPreviewModal';
 import { TabularReportPreview } from './shared/TabularReportPreview';
 import { useReportExport } from './shared/useReportExport';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { StockReportView } from './StockReportView';
 
 export const StockReportPage = () => {
   const { companyId, branchId: contextBranch } = useSupabase();
   const { setCurrentView } = useNavigation();
   const { formatCurrency } = useFormatCurrency();
-  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'stock' });
   const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('landscape');
   const [branchId, setBranchId] = useState(contextBranch && contextBranch !== 'all' ? contextBranch : 'all');
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
+  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'stock', datasetScope: dataset.scope });
   const [branches, setBranches] = useState<Array<{ id: string; name: string }>>([]);
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
   const [supplierId, setSupplierId] = useState('all');
@@ -61,6 +67,7 @@ export const StockReportPage = () => {
   }, [companyId]);
 
   const load = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       setError(null);
@@ -78,6 +85,7 @@ export const StockReportPage = () => {
       supplierId: supplierId === 'all' ? null : supplierId,
     });
     const presentation = presentStockReportLoad({ error: loaded.error, lines: loaded.lines });
+    if (!ticket.isCurrent()) return;
     if (presentation.state === 'error') {
       setError(presentation.message);
       setResult(loaded);
@@ -87,7 +95,8 @@ export const StockReportPage = () => {
     setResult(loaded);
     setError(null);
     setLoading(false);
-  }, [companyId, branchId, fromStart, startDate, endDate, supplierId]);
+    if (ticket.isCurrent()) ticket.commit();
+  }, [companyId, branchId, fromStart, startDate, endDate, supplierId, dataset.beginFetch]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -124,6 +133,7 @@ export const StockReportPage = () => {
         nullBranchMovementCount={result?.nullBranchMovementCount || 0}
         excludedPreCutoverCount={result?.excludedPreCutoverCount || 0}
         scopeNote={scopeNote}
+        exportScope={dataset.scope}
         formatCurrency={formatCurrency}
         branches={branches}
         branchId={branchId}

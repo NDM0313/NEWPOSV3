@@ -26,6 +26,8 @@ import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { TimelinePreviewPdf } from '../../shared/TimelinePreviewPdf';
 import { RoznamchaPreviewPdf } from '../../shared/RoznamchaPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
 import { TransactionDetailSheet as CancelCapableTransactionDetailSheet } from './TransactionDetailSheet';
 import { localNowDateString } from '../../../utils/localDate';
 import { roznamchaMetaSubline } from '../../../lib/roznamchaRowDescription';
@@ -162,6 +164,11 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
   const dateFrom = range.from || '1970-01-01';
   const dateTo = range.to || localNowDateString();
   const rozBranchId = effectiveBranchId(branchScope, branchId);
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: rozBranchId,
+    allBranches: !rozBranchId || rozBranchId === 'all',
+  });
 
   useEffect(() => {
     if (!companyId) {
@@ -225,6 +232,7 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
   }, [companyId]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -253,6 +261,7 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
           }
           setRoznamcha(result.data);
           setJournalEntries([]);
+          if (ticket.isCurrent()) ticket.commit();
           setLoading(false);
         })
         .catch(() => {
@@ -266,6 +275,7 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
         if (cancelled) return;
         setJournalEntries(data);
         setRoznamcha(null);
+        if (ticket.isCurrent()) ticket.commit();
         setError(err);
         setLoading(false);
       });
@@ -287,6 +297,7 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
     dateFrom,
     dateTo,
     reportRefreshEpoch,
+    dataset.beginFetch,
   ]);
 
   const orderedRozRows = useMemo(() => {
@@ -414,7 +425,7 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
     setExcelNote(null);
     try {
       const { downloadMobileTable } = await import('../../../utils/tabularDownload');
-      const scope = { activeCompanyId: companyId, datasetCompanyId: companyId };
+      const scope = dataset.scope;
       if (mode === 'cash') {
         if (!roznamcha) throw new Error('Roznamcha is not loaded.');
         await downloadMobileTable({
@@ -482,7 +493,10 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
             : 'All journal entries, chronological'
         }
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => {
+          assertExportScope(dataset.scope);
+          preview.openPreview();
+        }}
         sharing={preview.loading}
       >
         <DateRangeBar

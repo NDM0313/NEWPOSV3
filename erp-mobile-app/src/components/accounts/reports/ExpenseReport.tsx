@@ -9,6 +9,9 @@ import { formatAmount, formatDate, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { TransactionDetailSheet } from './_shared/TransactionDetailSheet';
 
 interface ExpenseReportProps {
@@ -26,8 +29,14 @@ export function ExpenseReport({ onBack, companyId, branchId, user, reportRefresh
   const [category, setCategory] = useState<string>('all');
   const [selectedRow, setSelectedRow] = useState<ExpenseReportRow | null>(null);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: branchId == null || branchId === 'all',
+  });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -37,12 +46,13 @@ export function ExpenseReport({ onBack, companyId, branchId, user, reportRefresh
     getExpensesInRange(companyId, range.from || undefined, range.to || undefined, branchId ?? null).then(({ data }) => {
       if (cancelled) return;
       setRows(data);
+      if (ticket.isCurrent()) ticket.commit();
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [companyId, branchId, range.from, range.to, reportRefreshEpoch]);
+  }, [companyId, branchId, range.from, range.to, reportRefreshEpoch, dataset.beginFetch]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -77,7 +87,16 @@ export function ExpenseReport({ onBack, companyId, branchId, user, reportRefresh
         title="Expense Report"
         subtitle="Operating expenses by category"
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title="Expenses"
+            filename="expenses"
+            headers={['Date', 'Ref', 'Category', 'Description', 'Amount', 'Method', 'Status']}
+            rows={filteredRows.map((r) => [r.date, r.expenseNo, r.category, r.description, r.amount, r.method, r.status])}
+          />
+        )}
         sharing={preview.loading}
         gradient="rose"
       >

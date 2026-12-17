@@ -21,6 +21,7 @@ import { DateTimeDisplay } from '@/app/components/ui/DateTimeDisplay';
 import { cn } from '@/app/components/ui/utils';
 import { toast } from 'sonner';
 import { useSupabase } from '@/app/context/SupabaseContext';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { accountingService, type AccountLedgerEntry } from '@/app/services/accountingService';
 import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 
@@ -136,6 +137,11 @@ export const UnifiedLedgerView: React.FC<LedgerViewProps> = ({
 }) => {
   const { refreshEntries } = useAccounting();
   const { companyId, branchId } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
   const { formatCurrency } = useFormatCurrency();
   const { formatDate } = useFormatDate();
   const [activeTab, setActiveTab] = useState<'summary' | 'detailed' | 'statement'>('summary');
@@ -148,6 +154,7 @@ export const UnifiedLedgerView: React.FC<LedgerViewProps> = ({
   const branchForService = branchId && branchId !== 'all' ? branchId : undefined;
 
   const loadPartyLedger = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!isOpen || !companyId || !entityId || !isUuid(entityId)) {
       setPartyRows([]);
       setLedgerError(null);
@@ -177,7 +184,9 @@ export const UnifiedLedgerView: React.FC<LedgerViewProps> = ({
           end
         );
       }
+      if (!ticket.isCurrent()) return;
       setPartyRows(rows);
+      ticket.commit();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to load ledger';
       setLedgerError(msg);
@@ -186,7 +195,7 @@ export const UnifiedLedgerView: React.FC<LedgerViewProps> = ({
     } finally {
       setLedgerLoading(false);
     }
-  }, [isOpen, companyId, entityId, entityType, branchForService, dateFilter]);
+  }, [isOpen, companyId, entityId, entityType, branchForService, dateFilter, dataset.beginFetch]);
 
   useEffect(() => {
     if (!isOpen || !saleId) {
@@ -318,8 +327,9 @@ export const UnifiedLedgerView: React.FC<LedgerViewProps> = ({
       title: `${labels.title} — ${entityName}`,
       headers,
       rows,
+      scope: dataset.scope,
     };
-  }, [partyRows, labels.title, entityName]);
+  }, [partyRows, labels.title, entityName, dataset.scope]);
 
   const handlePrint = () => {
     window.print();

@@ -11,6 +11,8 @@ import type { CashFlowResult } from '../../../types/unifiedReports';
 import { AttachmentIndicatorButton } from '../../shared/AttachmentIndicatorButton';
 import { useAttachmentPreview } from '../../../hooks/useAttachmentPreview';
 import { loadRowAttachmentsLazy } from '../../../lib/roznamchaAttachments';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 
 interface CashFlowReportProps {
   onBack: () => void;
@@ -35,6 +37,7 @@ export function CashFlowReport({
   const [loaderSource, setLoaderSource] = useState<'legacy' | 'unified' | 'unavailable'>('unavailable');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const dataset = useDatasetSeal({ companyId, branchId: branchId ?? null, allBranches: !branchId || branchId === 'all' });
   const { openAttachmentPreview, AttachmentPreviewPortal } = useAttachmentPreview();
 
   const selectedAccount = useMemo(
@@ -82,6 +85,7 @@ export function CashFlowReport({
   }, [companyId]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -99,6 +103,7 @@ export function CashFlowReport({
     }).then((res) => {
       if (cancelled) return;
       setData(res.data);
+      if (res.data && ticket.isCurrent()) ticket.commit();
       setLoaderSource(res.loaderSource);
       setError(res.error);
       setLoading(false);
@@ -115,6 +120,7 @@ export function CashFlowReport({
     selectedAccount?.id,
     selectedAccount?.code,
     selectedAccount?.name,
+    dataset.beginFetch,
   ]);
 
   const stats = useMemo(() => {
@@ -140,7 +146,18 @@ export function CashFlowReport({
         title="Cash Flow"
         subtitle={dateRangeLabel(range.from, range.to)}
         stats={loading ? undefined : stats}
-        rightExtras={<LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />}
+        rightExtras={(
+          <>
+            <LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />
+            <MobileExcelButton
+              scope={dataset.scope}
+              title="Cash flow"
+              filename="cash-flow"
+              headers={['Date', 'Reference', 'Cash in', 'Cash out']}
+              rows={(data?.rows ?? []).map((r) => [r.date, r.reference, r.cashIn, r.cashOut])}
+            />
+          </>
+        )}
       >
         <DateRangeBar value={range} onChange={setRange} companyId={companyId} branchId={branchId} />
       </ReportHeader>

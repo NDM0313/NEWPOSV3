@@ -144,7 +144,7 @@ export function classifyCell(
     }
     if (bias === 'number' || bias === 'auto') {
       const n = parseLooseNumber(raw);
-      if (n != null && bias !== 'date') {
+      if (n != null) {
         const places = hint?.decimals ?? decimalPlaces(n);
         return {
           kind: 'number',

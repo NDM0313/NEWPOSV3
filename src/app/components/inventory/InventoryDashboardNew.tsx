@@ -18,6 +18,7 @@ import { inventoryService, createStockTransfer, InventoryOverviewRow, InventoryM
 import { branchService } from '@/app/services/branchService';
 import { toast } from 'sonner';
 import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { FullStockLedgerView } from '../products/FullStockLedgerView';
 import { StockAdjustmentDrawer } from './StockAdjustmentDrawer';
 import { ListToolbar } from '../ui/list-toolbar';
@@ -37,6 +38,16 @@ type InventoryTab = 'overview' | 'analytics';
 
 export const InventoryDashboardNew = () => {
   const { companyId, branchId, user } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
+  const movementsDataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
   const { inventorySettings } = useSettings();
   const { formatCurrency } = useFormatCurrency();
   const enablePacking = inventorySettings.enablePacking;
@@ -109,6 +120,7 @@ export const InventoryDashboardNew = () => {
 
   // Stock Overview: single source of truth from inventoryService
   const loadOverview = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) return;
     try {
       setLoading(true);
@@ -117,6 +129,7 @@ export const InventoryDashboardNew = () => {
         branchId === 'all' ? null : branchId || null
       );
       setOverviewRows(rows);
+      if (ticket.isCurrent()) ticket.commit();
     } catch (error: any) {
       console.error('[INVENTORY DASHBOARD] Error loading overview:', error);
       toast.error('Failed to load inventory: ' + (error.message || 'Unknown error'));
@@ -124,7 +137,7 @@ export const InventoryDashboardNew = () => {
     } finally {
       setLoading(false);
     }
-  }, [companyId, branchId]);
+  }, [companyId, branchId, dataset.beginFetch]);
 
   useEffect(() => {
     if (companyId) loadOverview();
@@ -133,6 +146,7 @@ export const InventoryDashboardNew = () => {
 
   // Stock Analytics: load movements with filters
   const loadMovements = useCallback(async () => {
+    const ticket = movementsDataset.beginFetch();
     if (!companyId) return;
     try {
       setMovementsLoading(true);
@@ -145,13 +159,14 @@ export const InventoryDashboardNew = () => {
         dateTo: filters.dateTo || undefined,
       });
       setMovements(list);
+      if (ticket.isCurrent()) ticket.commit();
     } catch (error: any) {
       toast.error('Failed to load movements: ' + (error.message || 'Unknown error'));
       setMovements([]);
     } finally {
       setMovementsLoading(false);
     }
-  }, [companyId, branchId, filters.dateFrom, filters.dateTo, filters.productId, filters.movementType]);
+  }, [companyId, branchId, filters.dateFrom, filters.dateTo, filters.productId, filters.movementType, movementsDataset.beginFetch]);
 
   // Listen for purchase/sale events to refresh inventory
   // 🔒 FIX: Use refs to avoid dependency issues and ensure events are always handled
@@ -387,76 +402,61 @@ export const InventoryDashboardNew = () => {
     const headers = enablePacking
       ? ['Product', 'SKU', 'Category', 'Stock', 'Boxes', 'Pieces', 'Unit', 'Avg Cost', 'Selling Price', 'Stock Value', 'Status', 'Movement']
       : ['Product', 'SKU', 'Category', 'Stock', 'Avg Cost', 'Selling Price', 'Stock Value', 'Status', 'Movement'];
-    const rows = filteredProducts.map(p => {
-      if (enablePacking) {
-        return [p.name, p.sku, p.category, p.stock, p.boxes ?? 0, p.pieces ?? 0, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.status, p.movement].join(',');
-      } else {
-        return [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.status, p.movement].join(',');
-      }
-    });
-    const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `inventory-overview-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-    toast.success('Export downloaded');
-  }, [filteredProducts, enablePacking]);
+    const rows = filteredProducts.map(p => (
+      enablePacking
+        ? [p.name, p.sku, p.category, p.stock, p.boxes ?? 0, p.pieces ?? 0, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.status, p.movement]
+        : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.status, p.movement]
+    ));
+    return exportToCSV(
+      { title: 'Inventory Overview', headers, rows, scope: dataset.scope },
+      'inventory-overview',
+    ).then(() => toast.success('Export downloaded'));
+  }, [filteredProducts, enablePacking, dataset.scope]);
 
   const exportMovementsCsv = useCallback((mode: ViewMode = viewMode) => {
-    // Use displayedMovements (already grouped if mode is 'grouped')
     const dataToExport = mode === 'grouped' ? groupStockMovements(movements) : movements;
-    
     const headers = enablePacking
       ? ['Date', 'Product', 'SKU', 'Type', 'Qty Change', 'Box Change', 'Piece Change', 'Before Qty', 'After Qty', 'Unit Cost', 'Notes', 'View Mode']
       : ['Date', 'Product', 'SKU', 'Type', 'Qty Change', 'Before Qty', 'After Qty', 'Unit Cost', 'Notes', 'View Mode'];
     const rows = dataToExport.map(m => {
       const isGrouped = (m as any).is_grouped === true;
       const movementCount = (m as any).movement_count || 1;
-      const notes = isGrouped && movementCount > 1 
+      const notes = isGrouped && movementCount > 1
         ? `${m.notes || ''} (${movementCount} movements grouped)`
         : (m.notes || '');
-      
-      if (enablePacking) {
-        return [
-          m.created_at?.slice(0, 19) || '',
-          m.product?.name ?? '',
-          m.product?.sku ?? '',
-          m.movement_type ?? '',
-          m.quantity ?? '',
-          (m as any).box_change != null ? Math.round(Number((m as any).box_change)) : '',
-          (m as any).piece_change != null ? Math.round(Number((m as any).piece_change)) : '',
-          m.before_qty ?? '',
-          m.after_qty ?? '',
-          m.unit_cost ?? '',
-          notes.replace(/,/g, ';'),
-          mode === 'grouped' ? 'Grouped' : 'Detailed',
-        ].join(',');
-      } else {
-        return [
-          m.created_at?.slice(0, 19) || '',
-          m.product?.name ?? '',
-          m.product?.sku ?? '',
-          m.movement_type ?? '',
-          m.quantity ?? '',
-          m.before_qty ?? '',
-          m.after_qty ?? '',
-          m.unit_cost ?? '',
-          notes.replace(/,/g, ';'),
-          mode === 'grouped' ? 'Grouped' : 'Detailed',
-        ].join(',');
-      }
+      return enablePacking
+        ? [
+            m.created_at?.slice(0, 19) || '',
+            m.product?.name ?? '',
+            m.product?.sku ?? '',
+            m.movement_type ?? '',
+            m.quantity ?? '',
+            (m as any).box_change != null ? Math.round(Number((m as any).box_change)) : '',
+            (m as any).piece_change != null ? Math.round(Number((m as any).piece_change)) : '',
+            m.before_qty ?? '',
+            m.after_qty ?? '',
+            m.unit_cost ?? '',
+            notes,
+            mode === 'grouped' ? 'Grouped' : 'Detailed',
+          ]
+        : [
+            m.created_at?.slice(0, 19) || '',
+            m.product?.name ?? '',
+            m.product?.sku ?? '',
+            m.movement_type ?? '',
+            m.quantity ?? '',
+            m.before_qty ?? '',
+            m.after_qty ?? '',
+            m.unit_cost ?? '',
+            notes,
+            mode === 'grouped' ? 'Grouped' : 'Detailed',
+          ];
     });
-    const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `stock-movements-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-    toast.success('Export downloaded');
-  }, [movements, enablePacking]);
+    return exportToCSV(
+      { title: 'Stock Movements', headers, rows, scope: movementsDataset.scope },
+      'stock-movements',
+    ).then(() => toast.success('Export downloaded'));
+  }, [movements, enablePacking, viewMode, movementsDataset.scope]);
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -709,7 +709,7 @@ export const InventoryDashboardNew = () => {
                       ? [p.name, p.sku, p.category, p.stock, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                       : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                   );
-                  const data: ExportData = { headers, rows, title: 'Inventory Overview' };
+                  const data: ExportData = { headers, rows, title: 'Inventory Overview', scope: dataset.scope };
                   void exportToCSV(data, 'inventory-overview').then(() => toast.success('Inventory CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
                 },
                 onExportExcel: () => {
@@ -719,7 +719,7 @@ export const InventoryDashboardNew = () => {
                       ? [p.name, p.sku, p.category, p.stock, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                       : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                   );
-                  const data: ExportData = { headers, rows, title: 'Inventory Overview' };
+                  const data: ExportData = { headers, rows, title: 'Inventory Overview', scope: dataset.scope };
                   void exportToExcel(data, 'inventory-overview').then(() => toast.success('Inventory Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
                 },
                 onExportPDF: () => {
@@ -729,7 +729,7 @@ export const InventoryDashboardNew = () => {
                       ? [p.name, p.sku, p.category, p.stock, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                       : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                   );
-                  const data: ExportData = { headers, rows, title: 'Inventory Overview' };
+                  const data: ExportData = { headers, rows, title: 'Inventory Overview', scope: dataset.scope };
                   void exportToPDF(data, 'inventory-overview').then(() => toast.success('Inventory PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
                 },
               }}
