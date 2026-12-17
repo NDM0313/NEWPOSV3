@@ -26,6 +26,7 @@ const gate = {
   holdParty: false,
   flagsOn: true,
   waiting: [] as Array<() => void>,
+  delayMs: 0,
 };
 
 function releaseParty() {
@@ -130,6 +131,7 @@ function linesFor(url: string, companyId: string, branchId: string) {
     [BANK, 'NORTH-BANK'],
     [WALLET, 'NORTH-WALLET'],
     [GL, 'NORTH-GL'],
+    ['dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'NORTH-EXPENSE'],
     [WORKER_ACCOUNT, 'NORTH-WORKER'],
   ] as const;
   return accounts
@@ -168,6 +170,41 @@ async function installMock(page: Page) {
       await json(reportRow(body.p_company_id || COMPANY_A, body.p_branch_id ?? null));
       return;
     }
+    if (url.includes('/rpc/get_unified_trial_balance')) {
+      await json({
+        total_debit: 180,
+        total_credit: 500,
+        difference: -320,
+        account_count: 3,
+        accounts: [
+          { account_id: CASH, account_code: '1000', account_name: 'Cash In Hand', account_type: 'cash', total_debit: 100, total_credit: 0, net_balance: 100 },
+          { account_id: GL, account_code: '4000', account_name: 'Sales', account_type: 'revenue', total_debit: 0, total_credit: 500, net_balance: -500 },
+          { account_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', account_code: '6100', account_name: 'Operating Expense', account_type: 'expense', total_debit: 80, total_credit: 0, net_balance: 80 },
+        ],
+      });
+      return;
+    }
+    if (url.includes('/rpc/get_unified_cash_bank_ledger')) {
+      const body = request.postDataJSON() as { p_branch_id?: string | null };
+      await json({
+        period_opening_balance: 10,
+        rows: [{
+          journal_entry_line_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+          journal_entry_id: JOURNAL,
+          entry_date: '2026-04-01',
+          entry_no: 'JE-4001',
+          reference_type: 'journal',
+          description: 'ROZNAMCHA-CASH-IN',
+          debit: 40,
+          credit: 0,
+          running_balance: 50,
+          branch_id: body.p_branch_id ?? BRANCH_NORTH,
+          account_code: '1000',
+          account_name: 'Cash In Hand',
+        }],
+      });
+      return;
+    }
     if (url.includes('/rpc/get_unified_party_ledger')) {
       counts.party += 1;
       const body = request.postDataJSON() as { p_company_id?: string; p_branch_id?: string | null; p_party_id?: string };
@@ -184,39 +221,67 @@ async function installMock(page: Page) {
       return;
     }
     if (url.includes('/rest/v1/accounts')) {
-      await json([
-        { id: WORKER_ACCOUNT, code: '2010', name: 'Worker Payable', type: 'liability', is_active: true, company_id: COMPANY_A },
-        { id: CASH, code: '1000', name: 'Cash In Hand', type: 'cash' },
-      ]);
+      const accept = request.headers().accept || '';
+      const rows = [
+        { id: CASH, code: '1000', name: 'Cash In Hand', type: 'cash', is_active: true, company_id: COMPANY_A, parent_id: null, is_group: false },
+        { id: BANK, code: '1010', name: 'HBL', type: 'bank', is_active: true, company_id: COMPANY_A, parent_id: null, is_group: false },
+        { id: WALLET, code: '1020', name: 'JazzCash', type: 'mobile_wallet', is_active: true, company_id: COMPANY_A, parent_id: null, is_group: false },
+        { id: GL, code: '4000', name: 'Sales', type: 'revenue', is_active: true, company_id: COMPANY_A, parent_id: null, is_group: false },
+        { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', code: '6100', name: 'Operating Expense', type: 'expense', is_active: true, company_id: COMPANY_A, parent_id: null, is_group: false },
+        { id: WORKER_ACCOUNT, code: '2010', name: 'Worker Payable', type: 'liability', is_active: true, company_id: COMPANY_A, parent_id: null, is_group: false },
+      ];
+      await json(accept.includes('vnd.pgrst.object') ? rows[0] : rows);
       return;
     }
     if (url.includes('/rest/v1/journal_entry_lines')) {
       const companyId = url.includes(COMPANY_B) ? COMPANY_B : COMPANY_A;
       const branchId = url.includes(BRANCH_SOUTH) ? BRANCH_SOUTH : BRANCH_NORTH;
+      if (gate.delayMs) await new Promise((resolve) => setTimeout(resolve, gate.delayMs));
+      if (url.includes('journal_entry_id=')) {
+        await json([{
+          id: `${JOURNAL}-line`,
+          journal_entry_id: JOURNAL,
+          account_id: GL,
+          debit: 100,
+          credit: 0,
+          description: 'DAYBOOK-SALE',
+        }]);
+        return;
+      }
       if (url.includes(WORKER_ACCOUNT)) counts.worker += 1;
       if (url.includes(CASH) || url.includes(BANK) || url.includes(WALLET) || url.includes(GL)) counts.account += 1;
       await json(linesFor(url, companyId, branchId));
       return;
     }
     if (url.includes('/rest/v1/journal_entries')) {
-      await json({
+      const entry = {
         id: JOURNAL,
-        entry_no: 'JE-1001',
-        entry_date: '2026-03-02',
-        description: 'Fixture journal',
+        entry_no: 'JE-3001',
+        entry_date: '2026-04-02',
+        description: 'Day book fixture',
         reference_type: 'journal',
         company_id: COMPANY_A,
+        branch_id: BRANCH_NORTH,
         is_void: false,
         total_debit: 100,
         total_credit: 100,
-        lines: [{
-          id: `${JOURNAL}-line`,
-          debit: 100,
-          credit: 0,
-          description: 'Fixture journal line',
-          account: { id: GL, name: 'Sales', code: '4000', type: 'revenue' },
-        }],
-      });
+        created_at: '2026-04-02T08:00:00Z',
+        payment_id: null,
+      };
+      if ((request.headers().accept || '').includes('vnd.pgrst.object')) {
+        await json({
+          ...entry,
+          lines: [{
+            id: `${JOURNAL}-line`,
+            debit: 100,
+            credit: 0,
+            description: 'Fixture journal line',
+            account: { id: GL, name: 'Sales', code: '4000', type: 'revenue' },
+          }],
+        });
+        return;
+      }
+      await json([entry]);
       return;
     }
     await json([]);
@@ -305,7 +370,7 @@ test('statement quick view on the real report page', async ({ page }) => {
   await page.screenshot({ path: path.join(shots, '06-rapid-switch.png'), fullPage: true });
 
   await page.getByRole('button', { name: 'JE-1001' }).click();
-  const nested = page.getByRole('dialog').filter({ hasText: /Transaction|Fixture journal/ });
+  const nested = page.getByRole('dialog').filter({ hasText: /Transaction|Fixture journal|Day book fixture/ });
   await expect(nested).toBeVisible();
   await page.screenshot({ path: path.join(shots, '07-nested-detail.png'), fullPage: true });
   await nested.getByRole('button', { name: 'Close' }).click();
@@ -411,5 +476,101 @@ test('statement quick view on the real report page', async ({ page }) => {
     partyLedgerRequests: counts.party,
     accountLedgerRequests: counts.account,
     workerLedgerRequests: counts.worker,
+    measurement: 'fixture network inside Playwright. Not a production round trip.',
+  }, null, 2));
+});
+
+const widths = [320, 375, 390, 430, 768, 1280];
+
+test('the statement dialog fits phone, tablet, and desktop widths', async ({ page }) => {
+  const results = [];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: width >= 768 ? 900 : 700 });
+    await openStatement(page, CUSTOMER);
+    const dialog = page.locator('[data-statement-dialog="true"]');
+    const box = await dialog.boundingBox();
+    expect(box).toBeTruthy();
+    expect(box!.width).toBeLessThanOrEqual(width + 1);
+    expect(box!.x).toBeGreaterThanOrEqual(-1);
+    const toolbar = page.locator('[data-statement-toolbar="true"]');
+    await expect(toolbar.getByRole('button', { name: 'Excel' })).toBeVisible();
+    const scroll = page.locator('[data-statement-table-scroll="true"]');
+    await expect(scroll).toBeVisible();
+    const overflow = await scroll.evaluate((node) => ({
+      scroll: node.scrollWidth > node.clientWidth + 1,
+      client: node.clientWidth,
+      wide: node.scrollWidth,
+    }));
+    expect(overflow.client).toBeLessThanOrEqual(width);
+    await page.keyboard.press('Tab');
+    const focusInside = await page.evaluate(() => {
+      const panel = document.querySelector('[data-statement-dialog="true"]');
+      return Boolean(panel && panel.contains(document.activeElement));
+    });
+    expect(focusInside).toBe(true);
+    results.push({ width, dialogWidth: box!.width, tableScrolls: overflow.scroll });
+    await page.screenshot({ path: path.join(shots, `viewport-${width}.png`) });
+    await page.getByRole('button', { name: 'Close statement' }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.getByPlaceholder('Search…').fill('Ayesha');
+  await openStatement(page, CUSTOMER);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-statement-dialog="true"]')).toHaveCount(0);
+  await expect(page.getByPlaceholder('Search…')).toHaveValue('Ayesha');
+  await openStatement(page, CUSTOMER);
+  await page.goBack();
+  await expect(page.locator('[data-statement-dialog="true"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ayesha North' })).toBeVisible();
+  await writeFile(path.join(evidence, 'viewports.json'), JSON.stringify(results, null, 2));
+});
+
+test('financial reports open the account on the row', async ({ page }) => {
+  const financial = page.getByTestId('financial-pages');
+  await expect(financial.locator(`[data-statement-entity="${CASH}"]`).first()).toBeVisible();
+  await expect(financial.locator(`[data-statement-entity="${GL}"]`).first()).toBeVisible();
+  await expect(financial.getByText('ROZNAMCHA-CASH-IN')).toBeVisible();
+  await expect(financial.getByText('DAYBOOK-SALE')).toBeVisible();
+  const reportBefore = counts.report;
+  const opened = [];
+  for (const [report, entity, text] of [
+    ['trial-balance', CASH, 'NORTH-CASH'],
+    ['balance-sheet', CASH, 'NORTH-CASH'],
+    ['profit-loss', GL, 'NORTH-GL'],
+    ['day-book', GL, 'NORTH-GL'],
+  ] as const) {
+    gate.delayMs = report === 'trial-balance' ? 200 : 0;
+    const root = financial.locator(`[data-report="${report}"]`);
+    const link = root.locator(`[data-statement-entity="${entity}"]`).first();
+    await expect(link).toBeVisible();
+    const started = Date.now();
+    await link.click();
+    await expect(page.getByRole('dialog')).toContainText(text);
+    await expect(page.getByRole('dialog')).toContainText(BRANCH_NORTH);
+    const coldMs = Date.now() - started;
+    await page.getByRole('button', { name: 'Close statement' }).click();
+    const cachedStart = Date.now();
+    await link.click();
+    await expect(page.getByRole('dialog')).toContainText(text);
+    opened.push({ report, entity, text, coldMs, cachedMs: Date.now() - cachedStart, branch: BRANCH_NORTH });
+    await page.getByRole('button', { name: 'Close statement' }).click();
+    expect(counts.report).toBe(reportBefore);
+    if (report === 'trial-balance') expect(coldMs).toBeGreaterThanOrEqual(200);
+  }
+  gate.delayMs = 0;
+  expect(counts.report).toBe(reportBefore);
+  const roznamchaLinks = await financial.getByText('ROZNAMCHA-CASH-IN').locator('xpath=ancestor::tr').locator('[data-statement-link]').count();
+  await writeFile(path.join(evidence, 'financial-pages.json'), JSON.stringify({
+    errors: await financial.locator('[data-page-error]').allTextContents(),
+    statementLinks: await financial.locator('[data-statement-link]').count(),
+    opened,
+    roznamchaStatementLinksOnCashRow: roznamchaLinks,
+    roznamchaNote: 'get_unified_cash_bank_ledger returns account_code and account_name, not account_id, so that row has no statement link.',
+    measurement: 'coldMs and cachedMs are local fixture timings, not production network time.',
+  }, null, 2));
+  await writeFile(path.join(evidence, 'performance.json'), JSON.stringify({
+    source: 'Playwright fixture. Simulated latency is 0 except where the route is held.',
+    notProduction: true,
+    opened,
   }, null, 2));
 });

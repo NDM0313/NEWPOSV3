@@ -114,11 +114,11 @@ function Harness() {
                 />
               </section>
               <section data-testid="financial-pages">
-                <PageBoundary name="Trial balance"><TrialBalancePage startDate={DATE_FROM} endDate={DATE_TO} branchId={branchId} /></PageBoundary>
-                <PageBoundary name="Balance sheet"><BalanceSheetPage asOfDate={DATE_TO} branchId={branchId} /></PageBoundary>
-                <PageBoundary name="Profit and loss"><ProfitLossPage startDate={DATE_FROM} endDate={DATE_TO} branchId={branchId} /></PageBoundary>
-                <PageBoundary name="Roznamcha"><RoznamchaReport globalStartDate={DATE_FROM} globalEndDate={DATE_TO} /></PageBoundary>
-                <PageBoundary name="Day book"><DayBookReport globalStartDate={DATE_FROM} globalEndDate={DATE_TO} /></PageBoundary>
+                <div data-report="trial-balance"><PageBoundary name="Trial balance"><TrialBalancePage startDate={DATE_FROM} endDate={DATE_TO} branchId={branchId} /></PageBoundary></div>
+                <div data-report="balance-sheet"><PageBoundary name="Balance sheet"><BalanceSheetPage asOfDate={DATE_TO} branchId={branchId} /></PageBoundary></div>
+                <div data-report="profit-loss"><PageBoundary name="Profit and loss"><ProfitLossPage startDate={DATE_FROM} endDate={DATE_TO} branchId={branchId} /></PageBoundary></div>
+                <div data-report="roznamcha"><PageBoundary name="Roznamcha"><RoznamchaReport globalStartDate={DATE_FROM} globalEndDate={DATE_TO} /></PageBoundary></div>
+                <div data-report="day-book"><PageBoundary name="Day book"><DayBookReport globalStartDate={DATE_FROM} globalEndDate={DATE_TO} /></PageBoundary></div>
               </section>
             </main>
           </StatementQuickViewProvider>

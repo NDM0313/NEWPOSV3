@@ -1,4 +1,41 @@
 {
   "errors": [],
-  "statementLinks": 0
+  "statementLinks": 10,
+  "opened": [
+    {
+      "report": "trial-balance",
+      "entity": "88888888-8888-4888-8888-888888888888",
+      "text": "NORTH-CASH",
+      "coldMs": 874,
+      "cachedMs": 38,
+      "branch": "33333333-3333-4333-8333-333333333333"
+    },
+    {
+      "report": "balance-sheet",
+      "entity": "88888888-8888-4888-8888-888888888888",
+      "text": "NORTH-CASH",
+      "coldMs": 105,
+      "cachedMs": 39,
+      "branch": "33333333-3333-4333-8333-333333333333"
+    },
+    {
+      "report": "profit-loss",
+      "entity": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "text": "NORTH-GL",
+      "coldMs": 92,
+      "cachedMs": 37,
+      "branch": "33333333-3333-4333-8333-333333333333"
+    },
+    {
+      "report": "day-book",
+      "entity": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "text": "NORTH-GL",
+      "coldMs": 54,
+      "cachedMs": 38,
+      "branch": "33333333-3333-4333-8333-333333333333"
+    }
+  ],
+  "roznamchaStatementLinksOnCashRow": 0,
+  "roznamchaNote": "get_unified_cash_bank_ledger returns account_code and account_name, not account_id, so that row has no statement link.",
+  "measurement": "coldMs and cachedMs are local fixture timings, not production network time."
 }

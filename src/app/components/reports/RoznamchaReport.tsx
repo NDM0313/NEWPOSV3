@@ -1528,6 +1528,9 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
                           entityId={r.paymentAccountId}
                           role={r.accountType === 'bank' ? 'bank' : r.accountType === 'wallet' ? 'wallet' : r.accountType === 'cash' ? 'cash' : 'gl'}
                           label={r.accountName ?? r.accountLabel}
+                          branchId={effectiveBranchId}
+                          dateFrom={dateFrom}
+                          dateTo={dateTo}
                         />
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-[var(--erp-money-positive)]">

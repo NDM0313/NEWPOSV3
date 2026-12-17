@@ -429,7 +429,7 @@ export const ProfitLossPage: React.FC<{
           <ul className="space-y-1">
             {data.revenue.items.map((i) => (
               <li key={i.code || i.name} className="flex justify-between text-sm">
-                <span className="text-muted-foreground inline-flex items-center gap-2">{i.name}<StatementLink entityId={i.accountId} role="gl" label={i.name} /></span>
+                <span className="text-muted-foreground inline-flex items-center gap-2">{i.name}<StatementLink entityId={i.accountId} role="gl" label={i.name} branchId={branchId} dateFrom={startDate} dateTo={endDate} /></span>
                 <span className="text-foreground">{formatCurrency(i.amount)}</span>
               </li>
             ))}
@@ -447,7 +447,7 @@ export const ProfitLossPage: React.FC<{
           <ul className="space-y-1">
             {data.costOfSales.items.map((i) => (
               <li key={i.code || i.name} className="flex justify-between text-sm">
-                <span className="text-muted-foreground inline-flex items-center gap-2">{i.name}<StatementLink entityId={i.accountId} role="gl" label={i.name} /></span>
+                <span className="text-muted-foreground inline-flex items-center gap-2">{i.name}<StatementLink entityId={i.accountId} role="gl" label={i.name} branchId={branchId} dateFrom={startDate} dateTo={endDate} /></span>
                 <span className="text-foreground">{formatCurrency(i.amount)}</span>
               </li>
             ))}
@@ -472,7 +472,7 @@ export const ProfitLossPage: React.FC<{
           <ul className="space-y-1">
             {data.expenses.items.map((i) => (
               <li key={i.code || i.name} className="flex justify-between text-sm">
-                <span className="text-muted-foreground inline-flex items-center gap-2">{i.name}<StatementLink entityId={i.accountId} role="gl" label={i.name} /></span>
+                <span className="text-muted-foreground inline-flex items-center gap-2">{i.name}<StatementLink entityId={i.accountId} role="gl" label={i.name} branchId={branchId} dateFrom={startDate} dateTo={endDate} /></span>
                 <span className="text-foreground">{formatCurrency(i.amount)}</span>
               </li>
             ))}

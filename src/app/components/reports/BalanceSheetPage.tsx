@@ -218,12 +218,16 @@ function SectionBlock({
   formatCurrency,
   sectionTotal,
   onPartyDrilldown,
+  branchId,
+  asOfDate,
 }: {
   title: string;
   grouped: GroupedItem[];
   formatCurrency: (n: number) => string;
   sectionTotal: number;
   onPartyDrilldown?: (kind: 'ar' | 'ap') => void;
+  branchId?: string;
+  asOfDate?: string;
 }) {
   return (
     <div className="rounded-xl border border-border bg-muted/40 p-6">
@@ -241,6 +245,9 @@ function SectionBlock({
                       entityId={i.accountId}
                       role={statementKindForAccount(undefined, i.name)}
                       label={i.name}
+                      branchId={branchId}
+                      dateTo={asOfDate}
+                      dateFrom="1900-01-01"
                     />
                     {i.amount < -0.005 && (
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" title="Unusual negative balance — check ledger" />
@@ -621,6 +628,8 @@ export const BalanceSheetPage: React.FC<{
           formatCurrency={formatCurrency}
           sectionTotal={data.totalAssets}
           onPartyDrilldown={openPartyDrilldown}
+          branchId={branchId}
+          asOfDate={asOfDate}
         />
         <SectionBlock
           title={data.liabilities.label}
@@ -628,12 +637,16 @@ export const BalanceSheetPage: React.FC<{
           formatCurrency={formatCurrency}
           sectionTotal={data.liabilities.total}
           onPartyDrilldown={openPartyDrilldown}
+          branchId={branchId}
+          asOfDate={asOfDate}
         />
         <SectionBlock
           title={data.equity.label}
           grouped={groupedEquity.length > 0 ? groupedEquity : [{ groupLabel: 'Equity', items: data.equity.items, subtotal: data.equity.total }]}
           formatCurrency={formatCurrency}
           sectionTotal={data.equity.total}
+          branchId={branchId}
+          asOfDate={asOfDate}
         />
       </div>
       <div className="rounded-xl border border-border bg-accent/30 p-4 flex justify-between items-center">

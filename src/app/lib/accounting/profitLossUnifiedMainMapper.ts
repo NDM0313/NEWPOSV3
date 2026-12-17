@@ -36,14 +36,14 @@ function mapProfitLossFromRows(args: {
     const expenseAmount = cat === 'expense' ? r.debit - r.credit : 0;
     if (cat === 'revenue' && revenueAmount !== 0) {
       totalRevenue += revenueAmount;
-      revenueItems.push({ name: r.account_name, amount: revenueAmount, code: r.account_code });
+        revenueItems.push({ name: r.account_name, amount: revenueAmount, code: r.account_code, accountId: r.account_id });
     } else if (cat === 'expense' && expenseAmount > 0) {
       if (isCostOfProductionAccount(r.account_code, r.account_type)) {
         totalCost += expenseAmount;
-        costItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code });
+        costItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code, accountId: r.account_id });
       } else {
         totalExpenses += expenseAmount;
-        expenseItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code });
+        expenseItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code, accountId: r.account_id });
       }
     }
   });

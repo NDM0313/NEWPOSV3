@@ -7,7 +7,9 @@ const COMPANY = '11111111-1111-4111-8111-111111111111';
 const NORTH = '33333333-3333-4333-8333-333333333333';
 const SOUTH = '44444444-4444-4444-8444-444444444444';
 
-function row(partial: Pick<UnifiedLedgerRow, 'journalEntryId' | 'description' | 'debit' | 'credit' | 'runningBalance' | 'branchId'>): UnifiedLedgerRow {
+const COMPANY_B = '22222222-2222-4222-8222-222222222222';
+
+function row(partial: Pick<UnifiedLedgerRow, 'journalEntryId' | 'description' | 'debit' | 'credit' | 'runningBalance' | 'branchId'> & { companyId: string }): UnifiedLedgerRow {
   return {
     journalEntryLineId: `${partial.journalEntryId}-line`,
     journalEntryId: partial.journalEntryId,
@@ -28,23 +30,34 @@ function row(partial: Pick<UnifiedLedgerRow, 'journalEntryId' | 'description' | 
   };
 }
 
-const fixture: UnifiedLedgerRow[] = [
-  row({
+const fixture: Array<UnifiedLedgerRow & { companyId: string }> = [
+  { ...row({
     journalEntryId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     description: 'NORTH-SALE',
     debit: 100,
     credit: 0,
     runningBalance: 110,
     branchId: NORTH,
-  }),
-  row({
+    companyId: COMPANY,
+  }), companyId: COMPANY },
+  { ...row({
     journalEntryId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
     description: 'SOUTH-SALE',
     debit: 40,
     credit: 0,
     runningBalance: 150,
     branchId: SOUTH,
-  }),
+    companyId: COMPANY,
+  }), companyId: COMPANY },
+  { ...row({
+    journalEntryId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    description: 'COMPANY-B-ONLY',
+    debit: 9,
+    credit: 0,
+    runningBalance: 19,
+    branchId: NORTH,
+    companyId: COMPANY_B,
+  }), companyId: COMPANY_B },
 ];
 
 function resultFor(rows: UnifiedLedgerRow[]): UnifiedLedgerResult {
@@ -63,10 +76,9 @@ function resultFor(rows: UnifiedLedgerRow[]): UnifiedLedgerResult {
   };
 }
 
-function getLedger(params: { branchId?: string | null }): Promise<UnifiedLedgerResult> {
-  const rows = params.branchId
-    ? fixture.filter((entry) => entry.branchId == null || entry.branchId === params.branchId)
-    : fixture;
+function getLedger(params: { companyId: string; branchId?: string | null }): Promise<UnifiedLedgerResult> {
+  const rows = fixture.filter((entry) => entry.companyId === params.companyId)
+    .filter((entry) => !params.branchId || entry.branchId == null || entry.branchId === params.branchId);
   return Promise.resolve(resultFor(rows));
 }
 
@@ -104,4 +116,9 @@ test('the dialog loader and the full statement loader return the same rows and t
   assert.equal(dialogBranch.summary.totalDebit, 100);
   assert.equal(dialogBranch.summary.closingBalance, 110);
   assert.notEqual(dialogBranch.summary.totalDebit, fullPage.summary.totalDebit);
+
+  const companyB = await loadPartyLedgerUnifiedMain({ ...shared, companyId: COMPANY_B });
+  assert.deepEqual(companyB.rows.map((entry) => entry.description), ['COMPANY-B-ONLY']);
+  assert.equal(companyB.summary.totalDebit, 9);
+  assert.equal(companyB.summary.closingBalance, 19);
 });

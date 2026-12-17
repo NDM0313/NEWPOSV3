@@ -4,5 +4,6 @@
   "reportRequestsAfterBranchAndCompanyChanges": 5,
   "partyLedgerRequests": 7,
   "accountLedgerRequests": 4,
-  "workerLedgerRequests": 1
+  "workerLedgerRequests": 1,
+  "measurement": "fixture network inside Playwright. Not a production round trip."
 }

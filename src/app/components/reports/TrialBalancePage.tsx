@@ -716,6 +716,9 @@ export const TrialBalancePage: React.FC<{
                         entityId={row.account_id}
                         role={statementKindForAccount(row.account_type, row.account_name)}
                         label={row.account_name}
+                        branchId={branchId}
+                        dateFrom={startDate}
+                        dateTo={endDate}
                       />
                       {tbPresentation === 'canonical' && (row.source_account_count || 0) > 1 ? (
                         <span

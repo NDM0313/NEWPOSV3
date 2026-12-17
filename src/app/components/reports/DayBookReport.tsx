@@ -947,7 +947,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
                     <td className="px-4 py-3 text-foreground">
                       <span className="inline-flex items-center gap-2">
                         {e.account}
-                        <StatementLink entityId={e.accountId} role="gl" label={e.account} />
+                        <StatementLink entityId={e.accountId} role="gl" label={e.account} branchId={contextBranchId} dateFrom={dateFrom} dateTo={dateTo} />
                       </span>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground max-w-xs truncate" title={e.description}>{e.description}</td>
