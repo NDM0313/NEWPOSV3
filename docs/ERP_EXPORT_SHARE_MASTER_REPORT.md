@@ -25,7 +25,7 @@ Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Pull request: h
 | EX17 Performance | COMPLETE | Measured in Node. 10,000 rows: about 80 ms, 172,101 bytes. No row cap. |
 | EX18 Duplicate-click protection | COMPLETE | The in-flight guard and report toolbar busy state are tested. Export handlers return the promise, and success toasts run in `.then` or after `await`. |
 | EX19 Automated tests | COMPLETE | `npm run test:export` covers OOXML, openpyxl, scope, caller stamps, and Urdu/Chinese vector plus raster PDFs. CI installs poppler-utils and openpyxl. |
-| EX20 Staging and production deployment | BLOCKED | No deploy. `deploy/ship-frontend.sh` still only retags the running `erp-frontend` image as `erp-frontend:prev` and recreates that container from `erp-frontend:ci`. It does not check out git or SSH. Real staging is blocked because this agent cannot reach the owner's server and there is no owner-approved isolated staging host. Production remains `b5c0ac94`. |
+| EX20 Staging and production deployment | BLOCKED | No deploy. `deploy/ship-frontend.sh` still only retags the running `erp-frontend` image as `erp-frontend:prev` and recreates that container from `erp-frontend:ci`. It does not check out git or SSH. Real staging is blocked because this agent cannot reach the owner's server and there is no owner-approved isolated staging host. A local vite preview was not a substitute for that host. Production remains `b5c0ac94`. |
 | EX21 Documentation and rollback | COMPLETE | This file. |
 
 ## Review follow-up (same PR)
@@ -181,19 +181,19 @@ Started on `cursor/account-statement-quick-view-9081`, based on PR #41. It reuse
 
 | ID | Status | Result |
 | --- | --- | --- |
-| EX22 Audit and reuse | PARTIAL | Customers and suppliers use the party-ledger loader. A worker row with a UUID opens the existing worker GL loader in `UnifiedLedgerView`. Cash, bank, wallet, and GL account lists were not given a second in-place statement. |
-| EX23 Central provider | PARTIAL | `useStatementQuickView` and `StatementQuickViewDialog` key the session by entity id and role. |
-| EX24 Customers & Suppliers click | PARTIAL | A customer or supplier name opens the dialog. A headed browser click of that page was not run. |
-| EX25 Parent stays mounted | PARTIAL | A jsdom test opens and closes a sibling statement. Filters, page, and scroll stay, and the mount and load effects do not run again. Open measured 0.22 ms. The full Customers & Suppliers page was not booted. |
-| EX26 Dialog layout and focus | PARTIAL | 95vw by 90vh, Escape, and focus restore are in the component. Escape does not close the statement while a transaction detail is open. Not verified on a device. |
-| EX27 Canonical columns | PARTIAL | The table shows the ledger row fields already returned: date, reference, type, description, debit, credit, running balance. It does not recreate the full ledger page. |
-| EX28 Other financial screens | PARTIAL | Worker names on Customers & Suppliers open the existing worker GL loader when the contact id is a UUID. Customer and supplier names open the party statement. Cash, bank, wallet, and other GL screens were not linked in place. |
-| EX29 Detail stack | PARTIAL | A reference with a journal, payment, or source UUID opens `TransactionDetailModal` read-only above the statement. Opening balance stays plain text. The modal was not opened in a browser. |
-| EX30 Export from the dialog | PARTIAL | The dialog has Excel, PDF download, preview, print, and share for the statement rows, using the PR #41 engines and the statement stamp. Those buttons were not clicked in a browser. |
-| EX31 Scope and stale responses | PARTIAL | Company change closes the session. A unit test rejects a stale request id and a different company. Permission checks are the ones already inside the ledger loader. |
-| EX32 Match the full statement | PARTIAL | The header states that the grid's activity columns and period-end due are a different basis from the statement rows. No automated row-by-row compare against the full page. |
-| EX33 Load on click and cache | PARTIAL | The ledger loads on click, duplicate responses are dropped, and the cache holds at most 20 keys. The sibling open measured 0.22 ms. The network load was not timed. |
-| EX34 Tests | PARTIAL | State tests plus one jsdom test for filters, page, scroll, mount, and refetch passed. The wider headed browser list was not run. |
+| EX22 Audit and reuse | PARTIAL | Customer and supplier quick view calls `loadPartyLedgerUnifiedMain` with an opt-in branch. Omitting the branch still means all branches, which is what the full statement page does. Worker, GL, cash, bank, and wallet can be opened through the same hook only when a caller passes that kind. Trial balance, balance sheet, profit and loss, Roznamcha, and day book do not pass those ids yet. |
+| EX23 Central provider | PARTIAL | One hook and one dialog cover the kinds above. It is not mounted globally, so each screen still has to call it. |
+| EX24 Customers & Suppliers click | PARTIAL | A customer, supplier, or worker name opens the dialog. A contact that is both customer and supplier gets an explicit role choice. The page was not clicked in a browser. |
+| EX25 Parent stays mounted | PARTIAL | A jsdom test keeps filters, page, and scroll and does not rerun the load effect. That test is not the real Customers & Suppliers page. |
+| EX26 Dialog layout and focus | PARTIAL | Desktop is about 95vw by 90vh and the small layout is full screen. Escape and focus restore are in the component. Focus trap, browser back, and a device check were not verified. |
+| EX27 Canonical columns | PARTIAL | The dialog shows the loader's opening, debit, credit, and closing when that loader returns them. Account and worker ledgers do not invent those totals. |
+| EX28 Other financial screens | PARTIAL | Customers & Suppliers links customer, supplier, and worker by id. Cash, bank, wallet, GL, and the other named reports are not linked. |
+| EX29 Detail stack | PARTIAL | A reference with a UUID opens `TransactionDetailModal` read-only above the statement. It was not opened in a browser. |
+| EX30 Export from the dialog | PARTIAL | Excel, CSV, PDF, preview, print, WhatsApp, email, and native share are on the dialog and stay disabled without a current scope. They were not clicked, and the files were not inspected in a browser. |
+| EX31 Scope and stale responses | PARTIAL | The live session, not the request's own copy, accepts a response. A deferred promise that resolves after a branch change is dropped. Cache entries expire after 60 seconds and clear on company or user change. The hook itself was not rendered in jsdom because importing it loads Supabase. |
+| EX32 Match the full statement | PARTIAL | Quick view uses the same party-loader flag check as the full page, then the same loader. There is no row-by-row compare of the two screens. |
+| EX33 Load on click and cache | PARTIAL | Load is on click, refresh bypasses the cache, and the sibling open measured 0.22 ms. The network load was not timed. |
+| EX34 Tests | PARTIAL | Scope, stale-response, cache, and jsdom parent tests passed. Playwright against the real Customers & Suppliers page was not run. |
 | EX35 This appendix | COMPLETE | This section is the EX22–EX35 record. Rollback stays the PR #41 note: do not deploy; `b5c0ac94` remains production. |
 
 ## Acceptance
