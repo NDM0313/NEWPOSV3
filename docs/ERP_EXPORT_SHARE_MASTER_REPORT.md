@@ -1,6 +1,6 @@
 # ERP export, PDF, print, download, and share
 
-Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Commit: `ace6f384ae89b9afdd220f5458ac9573aa9f3322`. Pull request: https://github.com/NDM0313/NEWPOSV3/pull/41. Production (`https://erp.ndmcore.com`, frontend `b5c0ac94`) was not changed.
+Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Pull request: https://github.com/NDM0313/NEWPOSV3/pull/41. Commits: `ace6f384` (engines), `647932a4` (report link), `b889aef4` (mobile image). Production (`https://erp.ndmcore.com`, frontend `b5c0ac94`) was not changed.
 
 ## EX checklist
 
