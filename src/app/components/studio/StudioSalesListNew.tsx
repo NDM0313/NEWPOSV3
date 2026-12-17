@@ -33,7 +33,8 @@ import { saleService } from '@/app/services/saleService';
 import { studioProductionService } from '@/app/services/studioProductionService';
 import { convertFromSupabaseSale } from '@/app/context/SalesContext';
 import { ViewSaleDetailsDrawer } from '@/app/components/sales/ViewSaleDetailsDrawer';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { getStudioDeadlineFromNotes, parseStudioDeadlineFromNotes } from '@/app/utils/studioDeadlineNotes';
 import { getSaleDisplayNumber } from '@/app/lib/documentDisplayNumbers';
 import { allStagesCompleted, getStudioListBadge } from '@/app/lib/studioOrderDisplay';
@@ -81,6 +82,11 @@ interface StudioSale {
 export const StudioSalesListNew = () => {
   const { setCurrentView, setSelectedStudioSaleId, openDrawer } = useNavigation();
   const { companyId, branchId } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId,
+    allBranches: !branchId || branchId === 'all',
+  });
   const { formatCurrency } = useFormatCurrency();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | ProductionStatus | 'bill-generated'>('all');
@@ -192,6 +198,7 @@ export const StudioSalesListNew = () => {
 
   // Load studio sales (paginated server-side, 50 per page) with pagination + batch stage lookup (no N+1)
   const loadStudioOrders = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -255,7 +262,9 @@ export const StudioSalesListNew = () => {
         row.allStagesCompleted = allStagesCompleted(stages);
         return row;
       });
+      if (!ticket.isCurrent()) return;
       setSales(fromSales);
+      ticket.commit();
     } catch (error) {
       console.error('Error loading studio orders:', error);
       toast.error('Failed to load studio sales');
@@ -264,7 +273,7 @@ export const StudioSalesListNew = () => {
     } finally {
       setLoading(false);
     }
-  }, [companyId, branchId, convertFromSale, serverPage]);
+  }, [companyId, branchId, convertFromSale, serverPage, dataset.beginFetch]);
 
   useEffect(() => {
     loadStudioOrders();
@@ -433,34 +442,25 @@ export const StudioSalesListNew = () => {
       s.balanceDue,
       s.productionStatus
     ]);
-    return { headers, rows, title: 'Studio Sales' };
-  }, [filteredSales]);
+    return { headers, rows, title: 'Studio Sales', scope: dataset.scope };
+  }, [filteredSales, dataset.scope]);
 
   const handleExportCSV = () => {
-    try {
-      exportToCSV(getExportData(), 'studio_sales');
-      toast.success('CSV exported successfully');
-    } catch (e) {
-      toast.error('Export failed');
-    }
+    void exportToCSV(getExportData(), 'studio_sales')
+      .then(() => toast.success('Studio sales CSV file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportExcel = () => {
-    try {
-      exportToExcel(getExportData(), 'studio_sales');
-      toast.success('Excel exported successfully');
-    } catch (e) {
-      toast.error('Export failed');
-    }
+    void exportToExcel(getExportData(), 'studio_sales')
+      .then(() => toast.success('Studio sales Excel file downloaded (.xlsx)'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportPDF = () => {
-    try {
-      exportToPDF(getExportData(), 'studio_sales');
-      toast.success('PDF opened for print');
-    } catch (e) {
-      toast.error('Export failed');
-    }
+    void exportToPDF(getExportData(), 'studio_sales')
+      .then(() => toast.success('Studio sales PDF file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   if (loading) {

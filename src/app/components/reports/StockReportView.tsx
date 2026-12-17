@@ -119,6 +119,7 @@ export type StockReportViewProps = {
   nullBranchMovementCount: number;
   excludedPreCutoverCount: number;
   scopeNote: string;
+  exportScope?: import('@/app/export/types').ExportScope;
   formatCurrency: (n: number) => string;
   branches: Array<{ id: string; name: string }>;
   branchId: string;
@@ -217,6 +218,7 @@ export function StockReportView(props: StockReportViewProps) {
       title: `Stock Report — ${scopeNote}`,
       headers: snap.columns.map((c) => c.label),
       rows: snap.rows,
+      scope: props.exportScope,
     };
     return { data, snap };
   };
@@ -372,13 +374,15 @@ export function StockReportView(props: StockReportViewProps) {
           exportConfig={{
             onExportCSV: () => {
               if (!ready) return;
-              exportToCSV(exportRows().data, 'Stock_Report');
-              toast.success('CSV exported');
+              return exportToCSV(exportRows().data, 'Stock_Report').then(() => {
+                toast.success('CSV exported');
+              });
             },
             onExportExcel: () => {
               if (!ready) return;
-              exportToExcel(exportRows().data, 'Stock_Report');
-              toast.success('Excel exported');
+              return exportToExcel(exportRows().data, 'Stock_Report').then(() => {
+                toast.success('Excel exported');
+              });
             },
             onExportPDF: () => {
               if (!ready) return;

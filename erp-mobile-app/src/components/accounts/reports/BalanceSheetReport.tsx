@@ -18,6 +18,9 @@ import {
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { FinancialStatementPreviewPdf } from '../../shared/FinancialStatementPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { DateInputField } from '../../shared/DateTimePicker';
 
 interface BalanceSheetReportProps {
@@ -41,6 +44,7 @@ export function BalanceSheetReport({
 }: BalanceSheetReportProps) {
   const { canViewBalances } = usePermissions();
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: branchId ?? null, allBranches: !branchId || branchId === 'all' });
   const [asOf, setAsOf] = useState(todayIso());
   const [data, setData] = useState<BalanceSheetResult | null>(null);
   const [loaderSource, setLoaderSource] = useState<'legacy' | 'unified' | 'unavailable'>('unavailable');
@@ -48,6 +52,7 @@ export function BalanceSheetReport({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -57,6 +62,7 @@ export function BalanceSheetReport({
     loadMobileBalanceSheet({ companyId, asOfDate: asOf, branchId }).then((res) => {
       if (cancelled) return;
       setData(res.data);
+      if (res.data && ticket.isCurrent()) ticket.commit();
       setLoaderSource(res.loaderSource);
       setError(res.error);
       setLoading(false);
@@ -64,7 +70,7 @@ export function BalanceSheetReport({
     return () => {
       cancelled = true;
     };
-  }, [companyId, asOf, branchId, reportRefreshEpoch]);
+  }, [companyId, asOf, branchId, reportRefreshEpoch, dataset.beginFetch]);
 
   const assetGroups = useMemo(
     () => (data ? groupMobileBalanceSheetAssets(data.assets.items) : []),
@@ -139,8 +145,21 @@ export function BalanceSheetReport({
         title="Balance Sheet"
         subtitle={`As of ${asOf}`}
         stats={loading ? undefined : stats}
-        rightExtras={<LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />}
-        onShare={canViewBalances ? preview.openPreview : undefined}
+        rightExtras={(
+          <>
+            <LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />
+            {canViewBalances ? (
+              <MobileExcelButton
+                scope={dataset.scope}
+                title="Balance sheet"
+                filename="balance-sheet"
+                headers={['Section', 'Account', 'Amount']}
+                rows={pdfSections.flatMap((section) => section.items.map((item) => [section.label, item.name, item.amount]))}
+              />
+            ) : null}
+          </>
+        )}
+        onShare={canViewBalances ? () => { assertExportScope(dataset.scope); preview.openPreview(); } : undefined}
         sharing={preview.loading}
       >
         <DateInputField label="As of date" value={asOf} onChange={setAsOf} />

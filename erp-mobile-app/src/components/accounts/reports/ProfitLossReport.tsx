@@ -15,6 +15,9 @@ import type { ProfitLossResult } from '../../../types/unifiedReports';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { FinancialStatementPreviewPdf } from '../../shared/FinancialStatementPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 
 interface ProfitLossReportProps {
   onBack: () => void;
@@ -33,6 +36,7 @@ export function ProfitLossReport({
 }: ProfitLossReportProps) {
   const { canViewBalances } = usePermissions();
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: branchId ?? null, allBranches: !branchId || branchId === 'all' });
   const [range, setRange] = useState<DateRangeValue>(() => makeInitialRange());
   const [data, setData] = useState<ProfitLossResult | null>(null);
   const [loaderSource, setLoaderSource] = useState<'legacy' | 'unified' | 'unavailable'>('unavailable');
@@ -40,6 +44,7 @@ export function ProfitLossReport({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -54,6 +59,7 @@ export function ProfitLossReport({
     }).then((res) => {
       if (cancelled) return;
       setData(res.data);
+      if (res.data && ticket.isCurrent()) ticket.commit();
       setLoaderSource(res.loaderSource);
       setError(res.error);
       setLoading(false);
@@ -61,7 +67,7 @@ export function ProfitLossReport({
     return () => {
       cancelled = true;
     };
-  }, [companyId, range.from, range.to, branchId, reportRefreshEpoch]);
+  }, [companyId, range.from, range.to, branchId, reportRefreshEpoch, dataset.beginFetch]);
 
   const stats = useMemo(() => {
     if (!data || !canViewBalances) return [];
@@ -108,8 +114,21 @@ export function ProfitLossReport({
         title="Profit & Loss"
         subtitle={periodLabel}
         stats={loading ? undefined : stats}
-        rightExtras={<LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />}
-        onShare={canViewBalances ? preview.openPreview : undefined}
+        rightExtras={(
+          <>
+            <LoaderSourceBadge source={loaderSource} hidden={!canViewBalances} />
+            {canViewBalances ? (
+              <MobileExcelButton
+                scope={dataset.scope}
+                title="Profit and loss"
+                filename="profit-and-loss"
+                headers={['Section', 'Account', 'Amount']}
+                rows={pdfSections.flatMap((section) => section.items.map((item) => [section.label, item.name, item.amount]))}
+              />
+            ) : null}
+          </>
+        )}
+        onShare={canViewBalances ? () => { assertExportScope(dataset.scope); preview.openPreview(); } : undefined}
         sharing={preview.loading}
       >
         <DateRangeBar value={range} onChange={setRange} companyId={companyId} branchId={branchId} />

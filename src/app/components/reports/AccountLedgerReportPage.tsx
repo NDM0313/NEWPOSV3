@@ -7,6 +7,7 @@ import { useFormatDate } from '@/app/hooks/useFormatDate';
 import { accountingService, AccountLedgerEntry } from '@/app/services/accountingService';
 import { accountService } from '@/app/services/accountService';
 import { exportToPDF, exportToExcel, ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { supabase } from '@/lib/supabase';
 import { DateTimeDisplay } from '@/app/components/ui/DateTimeDisplay';
 import { contactService } from '@/app/services/contactService';
@@ -390,6 +391,11 @@ export const AccountLedgerReportPage: React.FC<{
   initialAccountId?: string | null;
 }> = ({ startDate, endDate, branchId, branchScopeLabel, initialAccountId }) => {
   const { companyId, userRole } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId || branchId === 'all',
+  });
   const { formatCurrency } = useFormatCurrency();
   const { formatTime } = useFormatDate();
   const [accounts, setAccounts] = useState<
@@ -637,6 +643,7 @@ export const AccountLedgerReportPage: React.FC<{
   }, [statementType, workers, selectedWorkerId]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setEntries([]);
       setLoadError(null);
@@ -704,6 +711,7 @@ export const AccountLedgerReportPage: React.FC<{
 
         setOfficialGlSummary(nextOfficialGl);
         setEntries(loaded || []);
+        if (ticket.isCurrent()) ticket.commit();
 
         const partyForAttr =
           applied.statementType === 'supplier' && applied.selectedContactId
@@ -790,7 +798,7 @@ export const AccountLedgerReportPage: React.FC<{
         if (!silent) setLoading(false);
       }
     })();
-  }, [companyId, applied, startDate, endDate, accounts, journalRefreshTick, viewMode, branchId]);
+  }, [companyId, applied, startDate, endDate, accounts, journalRefreshTick, viewMode, branchId, dataset.beginFetch]);
 
   useEffect(() => {
     const paymentIds = [...new Set(entries.map((e) => e.payment_id).filter(Boolean))] as string[];
@@ -1818,6 +1826,7 @@ export const AccountLedgerReportPage: React.FC<{
           e.displayStatus,
         ];
       }),
+      scope: dataset.scope,
     };
   };
   const handleExportPDF = () => exportToPDF(toExport(), accountingStatementExportSlug(applied.statementType));

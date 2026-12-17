@@ -132,26 +132,43 @@ export const PdfPreviewModal: React.FC<PdfPreviewModalProps> = ({
     }
   };
 
+  const shareProducedPdf = async (channel: 'whatsapp' | 'email') => {
+    const printable = getPrintableElement();
+    if (!printable || busy) return;
+    setBusy('share');
+    try {
+      const blob = await exportElementToPdfBlob(printable, {
+        format,
+        fitSinglePage: format === 'thermal' ? true : fitSinglePage,
+        orientation: format === 'a4' ? orientation : 'portrait',
+        pageNumbers: format === 'thermal' ? false : pageNumbers,
+      });
+      const result = await documentShareService.shareProducedFile({
+        blob,
+        filename: `${filenameBase}.pdf`,
+        mime: 'application/pdf',
+        title,
+        text: reference ? `${title} ${reference}` : title,
+        phone: sharePhone,
+        channel,
+      });
+      if (result.plan.action === 'cancelled') toast.message(result.plan.notice);
+      else if (result.plan.action === 'rejected') toast.error(result.plan.notice);
+      else toast.message(result.plan.notice);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Share failed';
+      toast.error(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleShareWhatsApp = () => {
-    documentShareService.shareViaWhatsApp(
-      documentShareService.buildShareMessage({
-        documentType: documentType ?? 'ledger',
-        reference,
-        title: reference ? `${title} ${reference}` : title,
-      }),
-      sharePhone ?? undefined,
-    );
+    void shareProducedPdf('whatsapp');
   };
 
   const handleShareEmail = () => {
-    documentShareService.shareViaEmail(
-      reference ? `${title} ${reference}` : title,
-      documentShareService.buildShareMessage({
-        documentType: documentType ?? 'ledger',
-        reference,
-        title,
-      }),
-    );
+    void shareProducedPdf('email');
   };
 
   const handlePrint = () => {

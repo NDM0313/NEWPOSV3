@@ -39,7 +39,8 @@ import { AdjustStockDialog } from './AdjustStockDialog';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/app/utils/formatCurrency';
 import { rankProductSearchHit, preferExactSkuHits, PRODUCT_SEARCH_RESULT_CAP } from '@/app/utils/productSearchRank';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -93,6 +94,7 @@ interface Product {
 export const ProductsPage = () => {
   const { openDrawer } = useNavigation();
   const { companyId } = useSupabase();
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
   const { branchId: globalBranchId } = useGlobalFilter();
   const overviewBranchId = stockOverviewBranchId(globalBranchId);
   const { sales } = useSales();
@@ -110,6 +112,7 @@ export const ProductsPage = () => {
   const [labelCompanyName, setLabelCompanyName] = useState('');
 
   const loadProducts = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) return;
     
     try {
@@ -147,7 +150,9 @@ export const ProductsPage = () => {
         lowStockThreshold: p.min_stock || 0,
       }));
       
+      if (!ticket.isCurrent()) return;
       setProducts(convertedProducts);
+      ticket.commit();
     } catch (error: any) {
       console.error('[PRODUCTS PAGE] Error loading products:', error);
       toast.error('Failed to load products: ' + (error.message || 'Unknown error'));
@@ -155,7 +160,7 @@ export const ProductsPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [companyId, overviewBranchId]);
+  }, [companyId, overviewBranchId, dataset.beginFetch]);
 
   // Load products from Supabase
   useEffect(() => {
@@ -1150,9 +1155,10 @@ export const ProductsPage = () => {
                   const stockStatus = getStockStatus(p);
                   return [p.sku, p.name, p.branch, p.unit, p.purchasePrice, p.sellingPrice, p.sellingPrice - p.purchasePrice, `${marginPercent}%`, p.stock, stockStatus, p.type, p.category, p.brand, p.status];
                 }),
-                title: 'Products'
+                title: 'Products',
+                scope: dataset.scope,
               };
-              try { exportToCSV(data, 'products'); toast.success('Products exported as CSV'); } catch (e) { toast.error('Export failed'); }
+              void exportToCSV(data, 'products').then(() => toast.success('Products CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
             },
             onExportExcel: () => {
               const data: ExportData = {
@@ -1162,9 +1168,10 @@ export const ProductsPage = () => {
                   const stockStatus = getStockStatus(p);
                   return [p.sku, p.name, p.branch, p.unit, p.purchasePrice, p.sellingPrice, p.sellingPrice - p.purchasePrice, `${marginPercent}%`, p.stock, stockStatus, p.type, p.category, p.brand, p.status];
                 }),
-                title: 'Products'
+                title: 'Products',
+                scope: dataset.scope,
               };
-              try { exportToExcel(data, 'products'); toast.success('Products exported as Excel'); } catch (e) { toast.error('Export failed'); }
+              void exportToExcel(data, 'products').then(() => toast.success('Products Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
             },
             onExportPDF: () => {
               const data: ExportData = {
@@ -1174,9 +1181,10 @@ export const ProductsPage = () => {
                   const stockStatus = getStockStatus(p);
                   return [p.sku, p.name, p.branch, p.unit, p.purchasePrice, p.sellingPrice, p.sellingPrice - p.purchasePrice, `${marginPercent}%`, p.stock, stockStatus, p.type, p.category, p.brand, p.status];
                 }),
-                title: 'Products'
+                title: 'Products',
+                scope: dataset.scope,
               };
-              try { exportToPDF(data, 'products'); toast.success('PDF opened for print'); } catch (e) { toast.error('Export failed'); }
+              void exportToPDF(data, 'products').then(() => toast.success('Products PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
             }
           }}
         />

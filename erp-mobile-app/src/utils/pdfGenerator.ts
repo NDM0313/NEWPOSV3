@@ -2,6 +2,7 @@
 
 import { sharePdfToWhatsAppContact } from '../lib/erpWhatsApp';
 import { openWhatsAppShare, toWhatsAppWaMeDigits } from '../lib/phoneWhatsApp';
+import { honestShareText, isShareCancel } from '../export/sharePlan';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -211,8 +212,8 @@ export async function sharePDF(
   filename: string,
   title: string,
   shareText?: string,
-): Promise<boolean> {
-  const caption = shareText?.trim() || `Sharing ${title}`;
+): Promise<boolean | 'cancelled'> {
+  const caption = honestShareText(shareText?.trim() || title);
   if (isNative) {
     try {
       const uri = await writePdfToCache(blob, filename);
@@ -223,7 +224,9 @@ export async function sharePDF(
         dialogTitle: 'Share PDF',
       });
       return true;
-    } catch {
+    } catch (err) {
+      if (isShareCancel(err)) return 'cancelled';
+      await downloadPDF(blob, filename);
       return false;
     }
   }
@@ -232,7 +235,8 @@ export async function sharePDF(
     try {
       await navigator.share({ title, text: caption, files: [file] });
       return true;
-    } catch {
+    } catch (err) {
+      if (isShareCancel(err)) return 'cancelled';
       await downloadPDF(blob, filename);
       return false;
     }
@@ -241,7 +245,7 @@ export async function sharePDF(
   return false;
 }
 
-export type SharePdfWithWhatsAppResult = 'shared' | 'whatsapp_fallback' | 'failed';
+export type SharePdfWithWhatsAppResult = 'shared' | 'whatsapp_fallback' | 'failed' | 'cancelled';
 
 /**
  * PDF share: Android + sharePhone → WhatsApp intent with jid (direct chat).
@@ -272,10 +276,14 @@ export async function sharePdfWithWhatsAppFallback(
   }
 
   const ok = await sharePDF(blob, filename, title, shareText);
-  if (ok) return 'shared';
+  if (ok === 'cancelled') return 'cancelled';
+  if (ok === true) return 'shared';
   const waText = opts?.whatsAppText?.trim();
   if (waText || opts?.sharePhone) {
-    openWhatsAppShare(opts?.sharePhone ?? undefined, waText || title);
+    openWhatsAppShare(
+      opts?.sharePhone ?? undefined,
+      honestShareText(`Saved as ${filename}. ${waText || title}`),
+    );
     return 'whatsapp_fallback';
   }
   return 'failed';

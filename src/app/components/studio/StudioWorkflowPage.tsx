@@ -23,6 +23,8 @@ import { useSupabase } from '../../context/SupabaseContext';
 import { studioService } from '../../services/studioService';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { exportToCSV, isExportInProgress } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 
 // ============================================
 // 🎯 TYPES & INTERFACES
@@ -93,6 +95,7 @@ const getStatusIcon = (status: WorkerStatus) => {
 export const StudioWorkflowPage: React.FC = () => {
   const { setCurrentView, openDrawer, setSelectedWorkerId } = useNavigation();
   const { companyId } = useSupabase();
+  const dataset = useDatasetSeal({ companyId, branchId: null, allBranches: true });
   const [workers, setWorkers] = useState<Worker[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -104,6 +107,7 @@ export const StudioWorkflowPage: React.FC = () => {
   
   // Load workers from workers table with real stats (stages + ledger)
   const loadWorkers = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) return;
     
     try {
@@ -140,6 +144,7 @@ export const StudioWorkflowPage: React.FC = () => {
       });
       
       setWorkers(mappedWorkers);
+      if (ticket.isCurrent()) ticket.commit();
     } catch (error) {
       console.error('[STUDIO WORKFLOW] Error loading workers:', error);
       toast.error('Failed to load workers');
@@ -147,7 +152,7 @@ export const StudioWorkflowPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [companyId]);
+  }, [companyId, dataset.beginFetch]);
   
   useEffect(() => {
     loadWorkers();
@@ -240,22 +245,16 @@ export const StudioWorkflowPage: React.FC = () => {
       w.name,
       w.phone,
       w.department,
-      String(w.activeJobs),
-      String(w.pendingJobs),
-      String(w.completedJobs),
-      String(w.pendingAmount),
-      String(w.totalEarnings),
-      w.status
+      w.activeJobs,
+      w.pendingJobs,
+      w.completedJobs,
+      w.pendingAmount,
+      w.totalEarnings,
+      w.status,
     ]);
-    const csvContent = [headers.join(','), ...rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `workers-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Workers exported to CSV');
+    return exportToCSV({ headers, rows, title: 'Workers', scope: dataset.scope }, 'workers')
+      .then(() => toast.success('Workers CSV file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
   
   // Show loader while loading

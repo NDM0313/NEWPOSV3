@@ -10,6 +10,9 @@ import { formatAmount, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { toLedgerPreviewRow } from '../../../lib/ledgerLinePresentation';
 import { ACCOUNT_LEDGER_ALL_BRANCHES } from '../../../lib/ledgerBranchScope';
 
@@ -50,8 +53,10 @@ export function AccountSummaryReport({
   const [movementsRefreshNonce, setMovementsRefreshNonce] = useState(0);
   const [movementsRefreshBusy, setMovementsRefreshBusy] = useState(false);
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({ companyId, branchId: branchId ?? null, allBranches: !branchId || branchId === 'all' });
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLoading(false);
       return;
@@ -62,12 +67,13 @@ export function AccountSummaryReport({
       if (cancelled) return;
       const list = (data || []).filter((a) => cfg.types.includes(a.type));
       setAccounts(list);
+      if (ticket.isCurrent()) ticket.commit();
       setLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [companyId, kind, reportRefreshEpoch]);
+  }, [companyId, kind, reportRefreshEpoch, dataset.beginFetch]);
 
   useEffect(() => {
     if (reportRefreshEpoch === 0) return;
@@ -167,7 +173,16 @@ export function AccountSummaryReport({
         title={cfg.title}
         subtitle={summarySubtitle}
         stats={stats}
-        onShare={preview.openPreview}
+        onShare={() => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title="Account summary"
+            filename="account-summary"
+            headers={['Code', 'Account', 'Type', 'Balance']}
+            rows={accounts.map((a) => [a.code, a.name, a.type, a.balance])}
+          />
+        )}
         sharing={preview.loading}
         gradient={cfg.gradient}
         onRefresh={() => {

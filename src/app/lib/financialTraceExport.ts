@@ -2,17 +2,15 @@
  * Financial Trace Center — read-only export helpers (CSV / copy text).
  */
 
+import { buildCsvString } from '@/app/export/csvEngine';
+
 export function rowsToCsv(rows: Record<string, unknown>[], columns?: string[]): string {
   if (rows.length === 0) return '';
   const cols = columns ?? Object.keys(rows[0]);
-  const escape = (v: unknown) => {
-    const s = v == null ? '' : String(v);
-    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-    return s;
-  };
-  const header = cols.join(',');
-  const body = rows.map((r) => cols.map((c) => escape(r[c])).join(',')).join('\n');
-  return `${header}\n${body}`;
+  return buildCsvString({
+    headers: cols,
+    rows: rows.map((row) => cols.map((col) => row[col] as string | number | null | undefined)),
+  });
 }
 
 export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {

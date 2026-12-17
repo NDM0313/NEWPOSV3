@@ -15,6 +15,7 @@ import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner
 import { Input } from '@/app/components/ui/input';
 import { cn } from '@/app/components/ui/utils';
 import { useSupabase } from '@/app/context/SupabaseContext';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
 import { toast } from 'sonner';
@@ -84,6 +85,11 @@ function VarianceLine({ label, value, formatCurrency }: { label: string; value: 
 
 export function BalanceBasisGuidePage({ asOfDate, branchId }: Props) {
   const { companyId } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId,
+  });
   const { formatCurrency } = useFormatCurrency();
   const printRef = useRef<HTMLDivElement>(null);
   const [exportBusy, setExportBusy] = useState(false);
@@ -102,6 +108,7 @@ export function BalanceBasisGuidePage({ asOfDate, branchId }: Props) {
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
 
   const load = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setReport(null);
       setLoading(true);
@@ -111,14 +118,16 @@ export function BalanceBasisGuidePage({ asOfDate, branchId }: Props) {
     setError(null);
     try {
       const res = await loadBalanceBasisGuideReport(companyId, { branchId, asOfDate });
+      if (!ticket.isCurrent()) return;
       setReport(res);
+      ticket.commit();
       if (res.error) setError(res.error);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load report');
     } finally {
       setLoading(false);
     }
-  }, [companyId, branchId, asOfDate]);
+  }, [companyId, branchId, asOfDate, dataset.beginFetch]);
 
   useEffect(() => {
     void load();
@@ -215,47 +224,30 @@ export function BalanceBasisGuidePage({ asOfDate, branchId }: Props) {
       title: `Balance Basis Guide — as of ${asOfDate}`,
       headers,
       rows,
+      scope: dataset.scope,
     };
-  }, [filteredRows, filteredTotals, formatCurrency, asOfDate]);
+  }, [filteredRows, filteredTotals, formatCurrency, asOfDate, dataset.scope]);
 
-  const exportCsv = () => {
-    try {
-      const data = exportPayload;
-      if (!data) {
-        toast.error('No rows to export');
-        return;
-      }
-      exportToCSV(data, `balance-basis-guide-${asOfDate}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'CSV export failed');
-    }
+  const exportCsv = async () => {
+    if (!exportPayload) throw new Error('No rows to export');
+    await exportToCSV(exportPayload, `balance-basis-guide-${asOfDate}`);
   };
 
-  const handleExportPdf = () => {
-    if (!exportPayload) {
-      toast.error('No rows to export');
-      return;
-    }
+  const handleExportPdf = async () => {
+    if (!exportPayload) throw new Error('No rows to export');
     setExportBusy(true);
     try {
-      exportToPDF(exportPayload, `balance-basis-guide-${asOfDate}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'PDF export failed');
+      await exportToPDF(exportPayload, `balance-basis-guide-${asOfDate}`);
     } finally {
       setExportBusy(false);
     }
   };
 
-  const handleExportExcel = () => {
-    if (!exportPayload) {
-      toast.error('No rows to export');
-      return;
-    }
+  const handleExportExcel = async () => {
+    if (!exportPayload) throw new Error('No rows to export');
     setExportBusy(true);
     try {
-      exportToExcel(exportPayload, `balance-basis-guide-${asOfDate}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Excel export failed');
+      await exportToExcel(exportPayload, `balance-basis-guide-${asOfDate}`);
     } finally {
       setExportBusy(false);
     }

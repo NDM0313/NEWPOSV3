@@ -311,6 +311,9 @@ export interface Sale {
 
 interface SalesContextType {
   sales: Sale[];
+  /** Company, branch, and request that produced `sales`. Null while a fetch is in flight. */
+  datasetStamp: import('@/app/export/types').DatasetStamp | null;
+  datasetRequestId: string | null;
   loading: boolean;
   /** Total count for pagination (when using paginated load). */
   totalCount: number;
@@ -347,6 +350,8 @@ export const useSales = () => {
       const defaultError = () => { throw new Error('SalesProvider not available'); };
       return {
         sales: [],
+        datasetStamp: null,
+        datasetRequestId: null,
         loading: false,
         totalCount: 0,
         page: 0,
@@ -608,6 +613,9 @@ const ALL_PAGE_SIZE_CAP = 2000;
 
 export const SalesProvider = ({ children }: { children: ReactNode }) => {
   const [sales, setSales] = useState<Sale[]>([]);
+  const [datasetStamp, setDatasetStamp] = useState<import('@/app/export/types').DatasetStamp | null>(null);
+  const [datasetRequestId, setDatasetRequestId] = useState<string | null>(null);
+  const salesRequestRef = React.useRef(0);
   const [loading, setLoading] = useState(true);
   const [totalCount, setTotalCount] = useState(0);
   const [page, setPageState] = useState(0);
@@ -622,6 +630,12 @@ export const SalesProvider = ({ children }: { children: ReactNode }) => {
   // Load sales from database (server-paginated)
   const loadSales = useCallback(async () => {
     if (!companyId) return;
+    const requestId = `sales-${++salesRequestRef.current}`;
+    const fetchedCompany = companyId;
+    const fetchedBranch = branchId;
+    const allBranches = !fetchedBranch || fetchedBranch === 'all';
+    setDatasetRequestId(requestId);
+    setDatasetStamp(null);
     try {
       setLoading(true);
       const isAll = pageSize === -1;
@@ -653,15 +667,25 @@ export const SalesProvider = ({ children }: { children: ReactNode }) => {
           mapped = [...extras, ...mapped];
         }
       }
+      if (requestId !== `sales-${salesRequestRef.current}`) return;
       setSales(mapped);
       setTotalCount(total);
+      const { sealDataset } = await import('@/app/export/exportScope');
+      setDatasetStamp(sealDataset({
+        companyId: fetchedCompany,
+        branchId: fetchedBranch,
+        allBranches,
+        requestId,
+      }));
     } catch (error) {
       console.error('[SALES CONTEXT] Error loading sales:', error);
       toast.error('Failed to load sales');
+      if (requestId !== `sales-${salesRequestRef.current}`) return;
       setSales([]);
       setTotalCount(0);
+      setDatasetStamp(null);
     } finally {
-      setLoading(false);
+      if (requestId === `sales-${salesRequestRef.current}`) setLoading(false);
     }
   }, [companyId, branchId, page, pageSize, listSearch]);
 
@@ -3165,6 +3189,8 @@ export const SalesProvider = ({ children }: { children: ReactNode }) => {
   const value = useMemo<SalesContextType>(() => ({
     sales,
     loading,
+    datasetStamp,
+    datasetRequestId,
     totalCount,
     page,
     pageSize,
@@ -3182,7 +3208,7 @@ export const SalesProvider = ({ children }: { children: ReactNode }) => {
     refreshSales: loadSales,
     __activate: activate,
   }), [
-    sales, loading, totalCount, page, pageSize, setPage, setPageSize, listSearch, setListSearch,
+    sales, loading, datasetStamp, datasetRequestId, totalCount, page, pageSize, setPage, setPageSize, listSearch, setListSearch,
     getSaleById, createSale, updateSale, deleteSale,
     recordPayment, updateShippingStatus, convertQuotationToInvoice, loadSales, activate,
   ]);

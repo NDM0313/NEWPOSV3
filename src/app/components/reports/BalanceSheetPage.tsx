@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { accountingReportsService, BalanceSheetResult, type BalanceSheetLineItem } from '@/app/services/accountingReportsService';
 import type { BalanceSheetAssetGroup } from '@/app/lib/accountHierarchy';
 import { exportToExcel, ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { fetchControlAccountBreakdown, type ControlAccountBreakdownResult, type PartyGlRow } from '@/app/services/controlAccountBreakdownService';
 import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner';
 import { useNavigation } from '@/app/context/NavigationContext';
@@ -274,6 +275,11 @@ export const BalanceSheetPage: React.FC<{
   branchId?: string;
 }> = ({ asOfDate: initialAsOfDate, branchId }) => {
   const { companyId, userRole } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId || branchId === 'all',
+  });
   const { formatCurrency } = useFormatCurrency();
   const { openLedgerStatementV2 } = useNavigation();
   const reportReloadEpoch = useAccountingReportReload({ companyId, branchId: branchId ?? null });
@@ -390,6 +396,7 @@ export const BalanceSheetPage: React.FC<{
       if (!companyId) setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setFetchError(null);
     (async () => {
@@ -406,7 +413,9 @@ export const BalanceSheetPage: React.FC<{
               branchId,
               basis: previewBasis,
             });
+            if (!ticket.isCurrent()) return;
             setData(unified);
+            ticket.commit();
             return;
           } catch (unifiedErr) {
             console.warn('Unified Balance Sheet main loader failed; falling back to legacy.', unifiedErr);
@@ -414,7 +423,9 @@ export const BalanceSheetPage: React.FC<{
         }
 
         const legacy = await accountingReportsService.getBalanceSheet(companyId, asOfDate, branchId);
+        if (!ticket.isCurrent()) return;
         setData(legacy);
+        ticket.commit();
         if (mainSource === 'unified') {
           setMainLoaderSource('legacy');
         }
@@ -427,7 +438,7 @@ export const BalanceSheetPage: React.FC<{
         setLoading(false);
       }
     })();
-  }, [companyId, asOfDate, branchId, fetchRetryKey, previewBasis, reportReloadEpoch]);
+  }, [companyId, asOfDate, branchId, fetchRetryKey, previewBasis, reportReloadEpoch, dataset.beginFetch]);
 
   const groupedAssets = useMemo(() => (data ? groupAssets(data.assets.items) : []), [data]);
   const groupedLiabilities = useMemo(() => (data ? groupLiabilities(data.liabilities.items) : []), [data]);
@@ -439,12 +450,12 @@ export const BalanceSheetPage: React.FC<{
     const ga = groupedAssets.length > 0 ? groupedAssets : [{ groupLabel: 'Assets', items: data.assets.items, subtotal: data.totalAssets }];
     const gl = groupedLiabilities.length > 0 ? groupedLiabilities : [{ groupLabel: 'Liabilities', items: data.liabilities.items, subtotal: data.liabilities.total }];
     const ge = groupedEquity.length > 0 ? groupedEquity : [{ groupLabel: 'Equity', items: data.equity.items, subtotal: data.equity.total }];
-    return toExportGrouped(data, formatCurrency, ga, gl, ge);
+    return { ...toExportGrouped(data, formatCurrency, ga, gl, ge), scope: dataset.scope };
   }, [data, formatCurrency, groupedAssets, groupedLiabilities, groupedEquity]);
 
   const handleExportExcel = () => {
     if (!exportPayload) return;
-    exportToExcel(exportPayload, `Balance_Sheet_GL_${data!.asOfDate}`);
+    return exportToExcel(exportPayload, `Balance_Sheet_GL_${data!.asOfDate}`);
   };
   const handleWhatsApp = () => {
     if (!data) return;

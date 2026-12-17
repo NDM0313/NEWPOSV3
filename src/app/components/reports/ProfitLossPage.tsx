@@ -6,6 +6,7 @@ import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { useAccountingReportReload } from '@/app/hooks/useAccountingReportReload';
 import { accountingReportsService, ProfitLossResult } from '@/app/services/accountingReportsService';
 import { exportToExcel, ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { shareViaWhatsApp } from '@/app/services/documentShareService';
 import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/app/components/ui/select';
@@ -112,6 +113,11 @@ export const ProfitLossPage: React.FC<{
   const { companyId, userRole } = useSupabase();
   const { formatCurrency } = useFormatCurrency();
   const reportReloadEpoch = useAccountingReportReload({ companyId, branchId: branchId ?? null });
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId || branchId === 'all',
+  });
   const [data, setData] = useState<ProfitLossResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -229,6 +235,7 @@ export const ProfitLossPage: React.FC<{
       if (!companyId) setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setFetchError(null);
     (async () => {
@@ -251,7 +258,9 @@ export const ProfitLossPage: React.FC<{
               basis: previewBasis,
               ...compareArgs,
             });
+            if (!ticket.isCurrent()) return;
             setData(unified);
+            ticket.commit();
             return;
           } catch (unifiedErr) {
             console.warn('Unified P&L main loader failed; falling back to legacy.', unifiedErr);
@@ -265,7 +274,9 @@ export const ProfitLossPage: React.FC<{
           branchId,
           compareArgs.compareStartDate && compareArgs.compareEndDate ? compareArgs : undefined,
         );
+        if (!ticket.isCurrent()) return;
         setData(legacy);
+        ticket.commit();
         if (mainSource === 'unified') {
           setMainLoaderSource('legacy');
         }
@@ -288,6 +299,7 @@ export const ProfitLossPage: React.FC<{
     fetchRetryKey,
     previewBasis,
     reportReloadEpoch,
+    dataset.beginFetch,
   ]);
 
   const exportPeriodLabel = `${data?.startDate ?? startDate} to ${data?.endDate ?? endDate}`;
@@ -300,7 +312,7 @@ export const ProfitLossPage: React.FC<{
 
   const handleExportExcel = () => {
     if (!exportPayload) return;
-    exportToExcel(exportPayload, `P_L_GL_${data!.startDate}_${data!.endDate}`);
+    return exportToExcel({ ...exportPayload, scope: dataset.scope }, `P_L_GL_${data!.startDate}_${data!.endDate}`);
   };
   const handleWhatsApp = () => {
     if (!data) return;

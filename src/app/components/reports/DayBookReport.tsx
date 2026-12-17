@@ -14,6 +14,7 @@ import { Button } from '../ui/button';
 import { Loader2, BookOpen, ChevronDown, ChevronUp, ChevronsUpDown, Pencil, Search } from 'lucide-react';
 import { cn } from '../ui/utils';
 import { exportToExcel } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { Input } from '../ui/input';
 import {
   Select,
@@ -112,7 +113,17 @@ function journalEntriesBranchOrFilter(branchId: string | null | undefined): stri
 export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartDate, globalEndDate }: DayBookReportProps) => {
   const { companyId, branchId: contextBranchId } = useSupabase();
   const reloadEpoch = useAccountingReportReload({ companyId, branchId: contextBranchId });
-  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'day_book' });
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: contextBranchId,
+    allBranches: !contextBranchId || contextBranchId === 'all',
+  });
+  const reportExport = useReportExport({
+    companyId,
+    documentType: 'ledger',
+    reportKind: 'day_book',
+    datasetScope: dataset.scope,
+  });
   const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('landscape');
   const { dateFormat, timeFormat, timezone } = useFormatDate();
   const today = new Date();
@@ -175,6 +186,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
       return;
     }
     let cancelled = false;
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setLoadError(null);
     setTruncationWarning(null);
@@ -447,6 +459,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
         }
       }
         setEntries(list);
+        if (!cancelled) ticket.commit();
       } catch (err) {
         if (!cancelled) {
           setEntries([]);
@@ -458,7 +471,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
       }
     })();
     return () => { cancelled = true; };
-  }, [companyId, dateFrom, dateTo, branchOrFilter, auditMode, dateFormat, timeFormat, timezone, reloadEpoch]);
+  }, [companyId, dateFrom, dateTo, branchOrFilter, auditMode, dateFormat, timeFormat, timezone, reloadEpoch, dataset.beginFetch]);
 
   const getSortValue = (e: DayBookEntry, key: DayBookSortKey): string | number => {
     switch (key) {
@@ -596,6 +609,10 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
     ]),
     // Day Book = journal lines (canonical GL), not Roznamcha (payments cash book). Title must not imply Roznamcha.
     title: `Journal Day Book ${dateFrom} to ${dateTo} – ${branchScopeLabel}`,
+    subtitle: `Branch: ${branchScopeLabel}. Journal lines for the selected range. Same rows as this screen.`,
+    sheetName: 'Day Book',
+    orientation: 'landscape' as const,
+    scope: dataset.scope,
   };
 
   useEffect(() => {

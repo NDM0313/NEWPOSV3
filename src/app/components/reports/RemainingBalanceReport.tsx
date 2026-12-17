@@ -9,12 +9,11 @@ import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
 import { useSupabase } from '@/app/context/SupabaseContext';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
-import { exportToPDF, exportToExcel } from '@/app/utils/exportUtils';
-import { toast } from 'sonner';
+import { exportToPDF, exportToExcel, exportToCSV } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { ReportActions } from './ReportActions';
 import {
   loadRemainingBalanceReport,
-  remainingBalanceToCsv,
   type RemainingBalanceRow,
 } from '@/app/services/remainingBalanceReportService';
 
@@ -25,6 +24,11 @@ type Props = {
 export function RemainingBalanceReport({ branchId }: Props) {
   const { companyId } = useSupabase();
   const { formatCurrency } = useFormatCurrency();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId,
+  });
   const printRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +43,7 @@ export function RemainingBalanceReport({ branchId }: Props) {
       setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setError(null);
     try {
@@ -48,12 +53,14 @@ export function RemainingBalanceReport({ branchId }: Props) {
         typeFilter,
         hideZero,
       });
+      if (!ticket.isCurrent()) return;
       setRows(res.rows);
       setError(res.error);
+      ticket.commit();
     } finally {
       setLoading(false);
     }
-  }, [companyId, branchId, search, typeFilter, hideZero]);
+  }, [companyId, branchId, search, typeFilter, hideZero, dataset.beginFetch]);
 
   useEffect(() => {
     void load();
@@ -67,21 +74,6 @@ export function RemainingBalanceReport({ branchId }: Props) {
     [rows]
   );
 
-  const exportCsv = () => {
-    try {
-      const csv = remainingBalanceToCsv(rows);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `remaining-balance-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'CSV export failed');
-    }
-  };
-
   const exportPayload = useMemo(
     () => ({
       title: 'Remaining Balance Report',
@@ -90,29 +82,18 @@ export function RemainingBalanceReport({ branchId }: Props) {
         r.name,
         r.contactCode || '',
         r.contactType,
-        formatCurrency(r.receivableDue),
-        formatCurrency(r.payableDue),
-        formatCurrency(r.netFollowUp),
+        r.receivableDue,
+        r.payableDue,
+        r.netFollowUp,
       ]),
+      scope: dataset.scope,
     }),
-    [rows, formatCurrency]
+    [rows, companyId]
   );
 
-  const handleExportPdf = () => {
-    try {
-      exportToPDF(exportPayload, 'remaining-balance');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'PDF export failed');
-    }
-  };
-
-  const handleExportExcel = () => {
-    try {
-      exportToExcel(exportPayload, 'remaining-balance');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Excel export failed');
-    }
-  };
+  const exportCsv = () => exportToCSV(exportPayload, 'remaining-balance');
+  const handleExportPdf = () => exportToPDF(exportPayload, 'remaining-balance');
+  const handleExportExcel = () => exportToExcel(exportPayload, 'remaining-balance');
 
   return (
     <div className="space-y-4">

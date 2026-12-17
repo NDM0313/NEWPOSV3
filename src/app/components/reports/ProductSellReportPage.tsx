@@ -5,6 +5,7 @@ import { Button } from '@/app/components/ui/button';
 import { cn } from '@/app/components/ui/utils';
 import { ListToolbar } from '@/app/components/ui/list-toolbar';
 import { useSupabase } from '@/app/context/SupabaseContext';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { useFormatDate } from '@/app/hooks/useFormatDate';
 import { exportToCSV, exportToExcel, type ExportData } from '@/app/utils/exportUtils';
@@ -152,9 +153,14 @@ type Props = {
 
 export const ProductSellReportPage: React.FC<Props> = ({ startDate, endDate, branchId }) => {
   const { companyId } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId && branchId !== 'all' ? branchId : null,
+    allBranches: !branchId || branchId === 'all',
+  });
   const { formatCurrency } = useFormatCurrency();
   const { formatDate } = useFormatDate();
-  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'product_sell' });
+  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'product_sell', datasetScope: dataset.scope });
   const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('portrait');
   const tabularPrint = reportExport.tabularPrintOptions;
 
@@ -192,6 +198,7 @@ export const ProductSellReportPage: React.FC<Props> = ({ startDate, endDate, bra
   }, [companyId]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId) {
       setLines([]);
       setLoading(false);
@@ -201,8 +208,9 @@ export const ProductSellReportPage: React.FC<Props> = ({ startDate, endDate, bra
     setLoading(true);
     fetchProductSellReport(companyId, startDate, endDate, effectiveBranch)
       .then((res) => {
-        if (cancelled) return;
+        if (cancelled || !ticket.isCurrent()) return;
         setLines(res.lines);
+        ticket.commit();
         setTruncated(res.truncated);
         setSaleCount(res.saleCount);
       })
@@ -215,7 +223,7 @@ export const ProductSellReportPage: React.FC<Props> = ({ startDate, endDate, bra
     return () => {
       cancelled = true;
     };
-  }, [companyId, startDate, endDate, effectiveBranch]);
+  }, [companyId, startDate, endDate, effectiveBranch, dataset.beginFetch]);
 
   useEffect(() => {
     setPage(1);
@@ -461,8 +469,9 @@ export const ProductSellReportPage: React.FC<Props> = ({ startDate, endDate, bra
       title: exportTitle,
       headers: snap.columns.map((c) => c.label),
       rows: snap.rows,
+      scope: dataset.scope,
     };
-  }, [activeColumns, visibleColumns, exportRows, exportCellValue, exportTitle]);
+  }, [activeColumns, visibleColumns, exportRows, exportCellValue, exportTitle, dataset.scope]);
 
   const previewTable = useMemo(
     () =>
@@ -477,11 +486,11 @@ export const ProductSellReportPage: React.FC<Props> = ({ startDate, endDate, bra
   );
 
   const handleExportCsv = useCallback(() => {
-    exportToCSV(buildExportData(), 'Product_Sell_Report');
+    return exportToCSV(buildExportData(), 'Product_Sell_Report');
   }, [buildExportData]);
 
   const handleExportExcel = useCallback(() => {
-    exportToExcel(buildExportData(), 'Product_Sell_Report');
+    return exportToExcel(buildExportData(), 'Product_Sell_Report');
   }, [buildExportData]);
 
   const handleWhatsapp = useCallback(() => {

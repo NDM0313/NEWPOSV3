@@ -10,6 +10,8 @@ import {
   getThermalDimensions,
   thermalPaperSizeFromAttr,
 } from '@/app/constants/thermalPrintDimensions';
+import { downloadBlob } from '@/app/export/downloadBlob';
+import { planTablePages, type PagePiece } from '@/app/export/pageSlices';
 
 export type DocumentType =
   | 'sales_invoice'
@@ -118,6 +120,30 @@ export async function exportElementToPdfBlob(
     pdf.text(`Page ${pageNum} of ${totalPages}`, pageW / 2, pageH - margin / 2, { align: 'center' });
   };
 
+  if (!fitSinglePage && !isThermal && imgHmm > usableH) {
+    const bands = measureTableBands(target, scale);
+    const pageSlicePx = Math.floor(usableH / pxToMm);
+    const plans = bands
+      ? planTablePages({
+          canvasHeight: canvas.height,
+          pageSlicePx,
+          theadTop: bands.theadTop,
+          theadBottom: bands.theadBottom,
+          bodyRows: bands.bodyRows,
+        })
+      : null;
+    if (plans && plans.length > 1) {
+      plans.forEach((plan, index) => {
+        if (index > 0) pdf.addPage();
+        const slice = canvasFromPieces(canvas, plan.pieces);
+        const sliceHmm = slice.height * pxToMm;
+        pdf.addImage(slice.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, usableW, sliceHmm);
+        stampPage(pdf, index + 1, plans.length);
+      });
+      return pdf.output('blob');
+    }
+  }
+
   if (!fitSinglePage && imgHmm > usableH) {
     let yOffset = 0;
     const pageSlicePx = Math.floor(usableH / pxToMm);
@@ -168,12 +194,45 @@ export async function downloadPdf(
 ): Promise<void> {
   const blob = await exportElementToPdfBlob(element, options);
   const name = suggestedFilename.endsWith('.pdf') ? suggestedFilename : `${suggestedFilename}.pdf`;
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(blob, name);
+}
+
+function measureTableBands(target: HTMLElement, scale: number): {
+  theadTop: number;
+  theadBottom: number;
+  bodyRows: { top: number; bottom: number }[];
+} | null {
+  const table = target.querySelector('table');
+  const thead = table?.querySelector('thead');
+  const rows = table ? Array.from(table.querySelectorAll('tbody tr')) : [];
+  if (!thead || rows.length === 0) return null;
+  const origin = target.getBoundingClientRect().top;
+  const band = (el: Element) => {
+    const rect = el.getBoundingClientRect();
+    return {
+      top: Math.max(0, (rect.top - origin) * scale),
+      bottom: Math.max(0, (rect.bottom - origin) * scale),
+    };
+  };
+  const head = band(thead);
+  return { theadTop: head.top, theadBottom: head.bottom, bodyRows: rows.map(band) };
+}
+
+function canvasFromPieces(source: HTMLCanvasElement, pieces: PagePiece[]): HTMLCanvasElement {
+  const height = pieces.reduce((sum, piece) => sum + piece.srcH, 0);
+  const out = document.createElement('canvas');
+  out.width = source.width;
+  out.height = Math.max(1, height);
+  const ctx = out.getContext('2d');
+  if (!ctx) return out;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  let y = 0;
+  for (const piece of pieces) {
+    ctx.drawImage(source, 0, piece.srcY, source.width, piece.srcH, 0, y, source.width, piece.srcH);
+    y += piece.srcH;
+  }
+  return out;
 }
 
 /**

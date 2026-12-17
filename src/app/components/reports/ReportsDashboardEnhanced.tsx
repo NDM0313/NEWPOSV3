@@ -30,6 +30,7 @@ import type { Expense } from '@/app/context/ExpenseContext';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Cell } from 'recharts';
 import { ChartContainer } from '@/app/components/ui/chart';
 import { exportToCSV, exportToExcel, exportToPDF } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { AdaptiveCurrencyValue } from '@/app/components/shared/AdaptiveCurrencyValue';
 import { useFormatDate } from '@/app/hooks/useFormatDate';
@@ -154,6 +155,11 @@ export const ReportsDashboardEnhanced = ({
   const { formatDate } = useFormatDate();
   const { canViewReports } = useCheckPermission();
   const { branchId, companyId } = useSupabase();
+  const allBranches = !branchId || branchId === 'all';
+  const salesDataset = useDatasetSeal({ companyId, branchId, allBranches });
+  const purchaseDataset = useDatasetSeal({ companyId, branchId, allBranches });
+  const expenseDataset = useDatasetSeal({ companyId, branchId, allBranches });
+  const glDataset = useDatasetSeal({ companyId, branchId, allBranches });
   const globalFilter = useGlobalFilter();
   const { startDate: globalStart, endDate: globalEnd, setCurrentModule, getDateRangeLabel } = globalFilter;
   const dateRangeLabel = getDateRangeLabel();
@@ -234,6 +240,7 @@ export const ReportsDashboardEnhanced = ({
   }, [reportType]);
 
   React.useEffect(() => {
+    const ticket = salesDataset.beginFetch();
     if (!companyId) {
       setReportSales([]);
       setReportSalesTruncated(false);
@@ -248,6 +255,7 @@ export const ReportsDashboardEnhanced = ({
         if (cancelled) return;
         setReportSales((data || []).map((row) => convertFromSupabaseSale({ ...row, items: row.items || [] })));
         setReportSalesTruncated(truncated);
+        if (ticket.isCurrent()) ticket.commit();
       })
       .catch((err) => {
         if (!cancelled) {
@@ -263,9 +271,10 @@ export const ReportsDashboardEnhanced = ({
     return () => {
       cancelled = true;
     };
-  }, [companyId, reportStartDate, reportEndDate, branchId]);
+  }, [companyId, reportStartDate, reportEndDate, branchId, salesDataset.beginFetch]);
 
   React.useEffect(() => {
+    const ticket = purchaseDataset.beginFetch();
     if (!companyId) {
       setReportPurchases([]);
       setReportPurchasesTruncated(false);
@@ -280,6 +289,7 @@ export const ReportsDashboardEnhanced = ({
         if (cancelled) return;
         setReportPurchases((data || []).map((row) => convertFromSupabasePurchase(row)));
         setReportPurchasesTruncated(truncated);
+        if (ticket.isCurrent()) ticket.commit();
       })
       .catch((err) => {
         if (!cancelled) {
@@ -295,9 +305,10 @@ export const ReportsDashboardEnhanced = ({
     return () => {
       cancelled = true;
     };
-  }, [companyId, reportStartDate, reportEndDate, branchId]);
+  }, [companyId, reportStartDate, reportEndDate, branchId, purchaseDataset.beginFetch]);
 
   React.useEffect(() => {
+    const ticket = expenseDataset.beginFetch();
     if (!companyId) {
       setReportExpenses([]);
       setReportExpensesTruncated(false);
@@ -317,12 +328,19 @@ export const ReportsDashboardEnhanced = ({
         const ids = mapped.map((e) => e.id).filter(Boolean);
         if (ids.length === 0) {
           setReversedExpenseIds(new Set());
+          if (ticket.isCurrent()) ticket.commit();
           return;
         }
         return expenseService
           .getReversedExpenseIds(companyId, ids)
-          .then(setReversedExpenseIds)
-          .catch(() => setReversedExpenseIds(new Set()));
+          .then((reversed) => {
+            setReversedExpenseIds(reversed);
+            if (ticket.isCurrent()) ticket.commit();
+          })
+          .catch(() => {
+            setReversedExpenseIds(new Set());
+            if (ticket.isCurrent()) ticket.commit();
+          });
       })
       .catch((err) => {
         if (!cancelled) {
@@ -339,7 +357,7 @@ export const ReportsDashboardEnhanced = ({
     return () => {
       cancelled = true;
     };
-  }, [companyId, reportStartDate, reportEndDate, branchId]);
+  }, [companyId, reportStartDate, reportEndDate, branchId, expenseDataset.beginFetch]);
 
   const openSalePreview = useCallback(
     (saleId: string) => {
@@ -568,6 +586,7 @@ export const ReportsDashboardEnhanced = ({
   }, [finalSales, finalPurchases, reportableExpenses]);
 
   React.useEffect(() => {
+    const ticket = glDataset.beginFetch();
     if (!companyId || reportType !== 'overview' || overviewBasis !== 'financial_gl') {
       if (reportType !== 'overview' || overviewBasis !== 'financial_gl') setGlFinancialOverview(null);
       return;
@@ -589,6 +608,7 @@ export const ReportsDashboardEnhanced = ({
           wpCrMinusDr: snap.wpNetCredit,
           cashBankDrMinusCr: snap.cashBankNetDrMinusCr,
         });
+        if (ticket.isCurrent()) ticket.commit();
       })
       .catch((err) => {
         if (!cancelled) {
@@ -604,7 +624,7 @@ export const ReportsDashboardEnhanced = ({
     return () => {
       cancelled = true;
     };
-  }, [companyId, reportType, overviewBasis, reportStartDate, reportEndDate, branchId, glOverviewRetryKey]);
+  }, [companyId, reportType, overviewBasis, reportStartDate, reportEndDate, branchId, glOverviewRetryKey, glDataset.beginFetch]);
 
   const salesByStatus = useMemo(() => {
     const paidSales = finalSales.filter((s) => s.paymentStatus === 'paid');
@@ -804,17 +824,30 @@ export const ReportsDashboardEnhanced = ({
     }
   }, [reportType, dateRangeLabel, metrics, salesListDisplay, filteredPurchases, filteredExpensesList, overviewBasis, glFinancialOverview, branchId, formatCurrency]);
 
+  const operationalScope = salesDataset.scope && purchaseDataset.scope && expenseDataset.scope
+    ? salesDataset.scope
+    : undefined;
+  const exportScope = reportType === 'sales'
+    ? salesDataset.scope
+    : reportType === 'purchases'
+      ? purchaseDataset.scope
+      : reportType === 'expenses'
+        ? expenseDataset.scope
+        : overviewBasis === 'financial_gl'
+          ? glDataset.scope
+          : operationalScope;
+
   const handleExportPDF = () => {
-    const data = getExportData();
-    exportToPDF(data, `Report_${reportType}`);
+    const data = { ...getExportData(), scope: exportScope };
+    return exportToPDF(data, `Report_${reportType}`);
   };
   const handleExportCSV = () => {
-    const data = getExportData();
-    exportToCSV(data, `Report_${reportType}`);
+    const data = { ...getExportData(), scope: exportScope };
+    return exportToCSV(data, `Report_${reportType}`);
   };
   const handleExportExcel = () => {
-    const data = getExportData();
-    exportToExcel(data, `Report_${reportType}`);
+    const data = { ...getExportData(), scope: exportScope };
+    return exportToExcel(data, `Report_${reportType}`);
   };
 
   // ============================================

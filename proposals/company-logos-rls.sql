@@ -1,0 +1,54 @@
+-- NOT APPLIED. This file is a proposal only.
+-- Do not move it into migrations/ and do not run it until the owner approves a reviewed migration.
+--
+-- Impact today:
+-- migrations/20260601150000_company_logos_storage_bucket.sql and
+-- migrations/20260611120000_company_logos_storage_rls.sql grant SELECT, INSERT,
+-- UPDATE, and DELETE on storage.objects for bucket_id = 'company-logos' to every
+-- authenticated user. The object path is {companyId}/logo.{ext}
+-- (src/app/utils/companyLogoUpload.ts). A signed-in user of company A can read
+-- or replace company B's logo object if they know or guess that path.
+-- The bucket itself is private, so this is not a public URL, but it is not
+-- company-scoped.
+--
+-- Proposed replacement, after a backup and a staging apply, would drop those
+-- four policies and recreate them so the first path segment equals
+-- get_user_company_id(). That function already exists in this database.
+-- This proposal does not change ledger tables, feature flags, or the running policies.
+
+-- DROP POLICY IF EXISTS "company_logos_insert" ON storage.objects;
+-- DROP POLICY IF EXISTS "company_logos_select" ON storage.objects;
+-- DROP POLICY IF EXISTS "company_logos_update" ON storage.objects;
+-- DROP POLICY IF EXISTS "company_logos_delete" ON storage.objects;
+--
+-- CREATE POLICY "company_logos_select"
+-- ON storage.objects FOR SELECT TO authenticated
+-- USING (
+--   bucket_id = 'company-logos'
+--   AND split_part(name, '/', 1) = get_user_company_id()::text
+-- );
+--
+-- CREATE POLICY "company_logos_insert"
+-- ON storage.objects FOR INSERT TO authenticated
+-- WITH CHECK (
+--   bucket_id = 'company-logos'
+--   AND split_part(name, '/', 1) = get_user_company_id()::text
+-- );
+--
+-- CREATE POLICY "company_logos_update"
+-- ON storage.objects FOR UPDATE TO authenticated
+-- USING (
+--   bucket_id = 'company-logos'
+--   AND split_part(name, '/', 1) = get_user_company_id()::text
+-- )
+-- WITH CHECK (
+--   bucket_id = 'company-logos'
+--   AND split_part(name, '/', 1) = get_user_company_id()::text
+-- );
+--
+-- CREATE POLICY "company_logos_delete"
+-- ON storage.objects FOR DELETE TO authenticated
+-- USING (
+--   bucket_id = 'company-logos'
+--   AND split_part(name, '/', 1) = get_user_company_id()::text
+-- );

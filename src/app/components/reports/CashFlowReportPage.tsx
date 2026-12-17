@@ -67,6 +67,7 @@ import {
   CASH_FLOW_PRINT_COLUMNS,
 } from './shared/buildCashFlowPrintPreview';
 import { exportToCSV } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { canAccessCashFlowUnifiedPreview } from '@/app/lib/accounting/cashFlowUnifiedPreviewAccess';
 import {
   compareCashFlowUnifiedPreview,
@@ -114,6 +115,11 @@ function auditBadgeClass(): string {
 
 export function CashFlowReportPage({ globalStartDate, globalEndDate }: CashFlowReportPageProps) {
   const { companyId, branchId: contextBranchId, userRole } = useSupabase();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: contextBranchId,
+    allBranches: !contextBranchId || contextBranchId === 'all',
+  });
   const reloadEpoch = useAccountingReportReload({ companyId, branchId: contextBranchId });
   const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'cash_flow' });
   const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('landscape');
@@ -288,6 +294,7 @@ export function CashFlowReportPage({ globalStartDate, globalEndDate }: CashFlowR
   const glModeNote = glCashFlowModeNote(auditMode, auditMode ? 'official_gl' : 'effective_party');
 
   const load = useCallback(async (opts?: { silent?: boolean }) => {
+    const ticket = dataset.beginFetch();
     if (!companyId || !dateFrom || !dateTo) {
       setData(null);
       setGlSummary(null);
@@ -320,7 +327,9 @@ export function CashFlowReportPage({ globalStartDate, globalEndDate }: CashFlowR
         sourceModuleFilter,
         basis: previewBasis,
       });
+      if (!ticket.isCurrent()) return;
       setData(unified);
+      ticket.commit();
     } catch (err) {
       if (!silent) {
         setData(null);
@@ -340,6 +349,7 @@ export function CashFlowReportPage({ globalStartDate, globalEndDate }: CashFlowR
     auditMode,
     sourceModuleFilter,
     previewBasis,
+    dataset.beginFetch,
   ]);
 
   useEffect(() => {
@@ -594,11 +604,12 @@ export function CashFlowReportPage({ globalStartDate, globalEndDate }: CashFlowR
         auditMode,
       })),
     );
-    exportToCSV(
+    return exportToCSV(
       {
         title: `${businessName} — Cash Flow`,
         headers: [...CASH_FLOW_CSV_HEADERS],
         rows,
+        scope: dataset.scope,
       },
       'cash-flow',
     );

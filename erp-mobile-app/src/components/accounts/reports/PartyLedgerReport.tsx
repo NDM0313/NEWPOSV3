@@ -35,6 +35,9 @@ import { formatAmount, dateRangeLabel } from './_shared/format';
 import { PdfPreviewModal } from '../../shared/PdfPreviewModal';
 import { LedgerPreviewPdf } from '../../shared/LedgerPreviewPdf';
 import { usePdfPreview } from '../../shared/usePdfPreview';
+import { useDatasetSeal } from '../../../export/useDatasetSeal';
+import { assertExportScope } from '../../../export/exportScope';
+import { MobileExcelButton } from './_shared/MobileExcelButton';
 import { sortLedgerLinesAndRebuildRunningBalance } from '../../../lib/ledgerChronology';
 import { useAttachmentPreview } from '../../../hooks/useAttachmentPreview';
 import { LedgerActivityListRow } from './_shared/LedgerActivityListRow';
@@ -103,6 +106,11 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
   /** Supplier detail only — default Business History (web parity). */
   const [supplierViewMode, setSupplierViewMode] = useState<SupplierStatementViewMode>('business_history');
   const preview = usePdfPreview(companyId);
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: branchId == null || branchId === 'all',
+  });
   const { openAttachmentPreview, AttachmentPreviewPortal } = useAttachmentPreview();
 
   const handleLineAttachmentPreview = async (l: LedgerLine) => {
@@ -225,6 +233,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
   }, [reportRefreshEpoch]);
 
   useEffect(() => {
+    const ticket = dataset.beginFetch();
     if (!companyId || !selected) {
       setLines([]);
       setOpening(0);
@@ -232,6 +241,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
       return;
     }
     let cancelled = false;
+    let loaded = false;
     setDetailLoading(true);
     setDetailError(null);
 
@@ -247,6 +257,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
           if (cancelled) return;
           if (opRes.lines.length > 0) {
             setOpening(opRes.openingBalance);
+            loaded = true;
             setLines(opRes.lines);
             setDetailError(opRes.error);
             setLedgerSourceHint('Studio jobs & worker payments (operational ledger)');
@@ -268,6 +279,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
             return;
           }
           setOpening(glRes.openingBalance);
+          loaded = true;
           setLines(sortLedgerLinesAndRebuildRunningBalance(glRes.lines, glRes.openingBalance));
           setDetailError(glRes.error ?? opRes.error);
           setLedgerSourceHint(glRes.lines.length > 0 ? 'GL journal (2010 / 1180)' : null);
@@ -292,6 +304,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
               return;
             }
             setOpening(biz.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(biz.lines, biz.openingBalance));
             setDetailError(null);
             setLedgerSourceHint(
@@ -307,6 +320,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
             );
             if (cancelled) return;
             setOpening(rpcRes.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(rpcRes.lines, rpcRes.openingBalance));
             setDetailError(rpcRes.error);
             setLedgerSourceHint('Official AP (control 2000 / AP-SUP only)');
@@ -324,6 +338,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
           const needFallback = !!rpcRes.error || isPartyGlLedgerEmptySuccess(rpcRes);
           if (!needFallback) {
             setOpening(rpcRes.openingBalance);
+            loaded = true;
             setLines(sortLedgerLinesAndRebuildRunningBalance(rpcRes.lines, rpcRes.openingBalance));
             setDetailError(null);
             setLedgerSourceHint(null);
@@ -347,6 +362,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
             const fbHasData = rows.length > 0 || Math.abs(openingBalance) >= 0.005;
             if (fbHasData) {
               setOpening(openingBalance);
+              loaded = true;
               setLines(sortLedgerLinesAndRebuildRunningBalance(rows, openingBalance));
               setDetailError(
                 error
@@ -369,6 +385,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
           setOpening(0);
         }
       } finally {
+        if (!cancelled && loaded && ticket.isCurrent()) ticket.commit();
         if (!cancelled) {
           setDetailLoading(false);
           setManualLedgerRefresh(false);
@@ -378,7 +395,7 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
     return () => {
       cancelled = true;
     };
-  }, [companyId, selected, kind, range.from, range.to, branchId, ledgerRefreshNonce, supplierViewMode]);
+  }, [companyId, selected, kind, range.from, range.to, branchId, ledgerRefreshNonce, supplierViewMode, dataset.beginFetch]);
 
   useEffect(() => {
     if (!selected) return;
@@ -533,7 +550,16 @@ export function PartyLedgerReport({ onBack, kind, companyId, branchId, user, rep
         title={selected.name}
         subtitle={detailPartySubtitle}
         stats={stats}
-        onShare={easyMode ? undefined : preview.openPreview}
+        onShare={easyMode ? undefined : () => { assertExportScope(dataset.scope); preview.openPreview(); }}
+        rightExtras={(
+          <MobileExcelButton
+            scope={dataset.scope}
+            title="Party ledger"
+            filename="party-ledger"
+            headers={['Date', 'Entry', 'Description', 'Debit', 'Credit', 'Balance']}
+            rows={lines.map((l) => [l.date, l.entryNo, l.description, l.debit, l.credit, l.runningBalance])}
+          />
+        )}
         sharing={preview.loading}
         gradient={cfg.gradient}
         onRefresh={() => {

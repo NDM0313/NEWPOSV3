@@ -118,11 +118,11 @@ export function PdfPreviewModal({
         sharePhone,
         whatsAppText: whatsAppFallbackText ?? title,
       });
-      if (result === 'failed') {
-        setToast('Could not share PDF — try Download');
-      }
-    } catch (err) {
-      console.error('[PdfPreview] share failed', err);
+      if (result === 'cancelled') setToast('Share cancelled. Nothing was sent.');
+      else if (result === 'whatsapp_fallback') setToast('PDF saved on this device. WhatsApp opened without the file. Attach it yourself. Nothing was sent.');
+      else if (result === 'shared') setToast('Share sheet opened with the PDF. Nothing is sent until you confirm.');
+      else setToast('Could not share PDF — try Download');
+    } catch {
       setToast('Could not share PDF — try again');
     } finally {
       setBusy(false);
@@ -137,8 +137,8 @@ export function PdfPreviewModal({
       const blob = await captureToPdfBlob();
       const ok = await downloadPDF(blob, filename);
       if (!ok) setToast('Could not save PDF — try again');
-    } catch (err) {
-      console.error('[PdfPreview] download failed', err);
+      else setToast('PDF file saved.');
+    } catch {
       setToast('Could not save PDF — try again');
     } finally {
       setBusy(false);
@@ -153,8 +153,7 @@ export function PdfPreviewModal({
       const blob = await captureToPdfBlob();
       const ok = await printPDF(blob, filename);
       if (!ok) setToast('Could not open print — try Share instead');
-    } catch (err) {
-      console.error('[PdfPreview] print failed', err);
+    } catch {
       setToast('Could not open print — try Share instead');
     } finally {
       setBusy(false);

@@ -70,15 +70,12 @@ export async function exportCompanyBackupCSV(options: BackupOptions): Promise<Bl
   }
 
   const headers = Object.keys(sales[0]);
-  const rows = sales.map((row) =>
-    headers.map((h) => {
-      const v = row[h];
-      const s = v == null ? '' : String(v);
-      return s.includes(',') || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s;
-    })
-  );
-  const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-  return new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const { buildCsvBlob } = await import('@/app/export/csvEngine');
+  return buildCsvBlob({
+    headers,
+    rows: sales.map((row) => headers.map((h) => row[h] as string | number | null | undefined)),
+    title: 'Company sales backup',
+  });
 }
 
 /**
