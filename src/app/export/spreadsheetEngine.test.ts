@@ -306,6 +306,14 @@ test('openpyxl reads numeric, text, and date cells independently', async () => {
   assert.match(py.stdout, /openpyxl-ok/);
 });
 
+test('company logo RLS proposal is not a migration and is not applied', () => {
+  const proposal = readFileSync(new URL('../../../proposals/company-logos-rls.sql', import.meta.url), 'utf8');
+  assert.match(proposal, /NOT APPLIED/);
+  assert.match(proposal, /get_user_company_id/);
+  assert.match(proposal, /company-logos/);
+  assert.throws(() => readFileSync(new URL('../../../migrations/company-logos-rls.sql', import.meta.url), 'utf8'));
+});
+
 test('mobile export engines match the web source files', () => {
   const names = ['types.ts', 'cellClassify.ts', 'csvEngine.ts', 'xlsxEngine.ts', 'htmlEscape.ts', 'exportScope.ts', 'filename.ts', 'downloadBlob.ts', 'sharePlan.ts', 'useDatasetSeal.ts'];
   for (const name of names) {
@@ -451,6 +459,16 @@ test('vector and raster PDFs keep Urdu, Chinese, and mixed glyphs', async () => 
         const ppm = spawnSync('pdftoppm', ['-r', '40', '-png', file, join(dir, `ras-${name}`)]);
         assert.equal(ppm.status, 0);
       }
+      const mixedCell = await send('Runtime.evaluate', {
+        expression: `window.run(${JSON.stringify({ title: 'Mixed cell', headers: ['Note'], rows: [['سلام 中文']] })})`,
+        awaitPromise: true,
+        returnByValue: true,
+      }, attached.sessionId);
+      assert.ok(mixedCell.result?.value, 'mixed cell raster');
+      const mixedFile = join(dir, 'ras-mixed-cell.pdf');
+      writeFileSync(mixedFile, Buffer.from(mixedCell.result.value, 'base64'));
+      const mixedInfo = spawnSync('pdfinfo', [mixedFile], { encoding: 'utf8' });
+      assert.match(mixedInfo.stdout, /Pages:\s+[1-9]/);
       const many = await send('Runtime.evaluate', {
         expression: `window.run(${JSON.stringify({ title: 'Long', headers: ['Ref'], rows: Array.from({ length: 90 }, (_, i) => [`ROW-${String(i).padStart(2, '0')}`]) })})`,
         awaitPromise: true,
