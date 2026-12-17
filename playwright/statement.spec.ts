@@ -470,7 +470,8 @@ test('statement quick view on the real report page', async ({ page }) => {
   gate.flagsOn = true;
   await page.getByRole('dialog').getByRole('button', { name: 'Retry' }).evaluate((button) => button.click());
   await expect(page.getByRole('dialog')).toContainText('NORTH-CUSTOMER-SALE');
-  await page.getByRole('button', { name: 'Close statement' }).click();
+  await page.getByRole('button', { name: 'Close statement' }).evaluate((button) => button.click());
+  await expect(page.getByRole('dialog')).toBeHidden();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await openStatement(page, CUSTOMER);
