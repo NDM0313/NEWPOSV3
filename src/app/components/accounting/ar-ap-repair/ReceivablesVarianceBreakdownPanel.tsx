@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, Info, Loader2, Search } from 'lucide-react';
 import { Button } from '@/app/components/ui/button';
+import { StatementLink } from '@/app/components/reports/statement-quick-view/StatementQuickViewProvider';
 import { cn } from '@/app/components/ui/utils';
 import { useNavigation } from '@/app/context/NavigationContext';
 import { markOpenArApHybridRepair } from '@/app/lib/arApHybridRepairNav';
@@ -346,6 +347,7 @@ export function ReceivablesVarianceBreakdownPanel({
                                       </Button>
                                     ))
                                   : null}
+                                <StatementLink entityId={c.contactId} role="customer" label={c.contactName} />
                                 {onOpenPartyLedger && c.contactId ? (
                                   <Button
                                     type="button"

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadPartyLedgerUnifiedMain, type PartyLedgerUnifiedMainResult } from '@/app/services/partyLedgerUnifiedMainService';
 import type { EffectiveLedgerSummary } from '@/app/services/effectivePartyLedgerService';
-import { accountingService, type AccountLedgerEntry } from '@/app/services/accountingService';
+import type { AccountLedgerEntry } from '@/app/services/accountingService';
 import {
   assertUnifiedMainLoaderSource,
 } from '@/app/lib/r8R2LegacyMainRetired';
@@ -69,7 +69,12 @@ function fromParty(loaded: PartyLedgerUnifiedMainResult, scope: StatementScope):
       totalCredit: loaded.summary.totalCredit,
       closingBalance: loaded.summary.closingBalance,
     },
-    rows: loaded.rows.map((row, index) => ({
+    rows: loaded.rows.map((row, index) => {
+      const unified = loaded.unifiedRows[index];
+      const journalId = unified?.journalEntryId && /^[0-9a-f-]{36}$/i.test(unified.journalEntryId)
+        ? unified.journalEntryId
+        : null;
+      return {
       id: row.id,
       date: row.date,
       referenceNo: row.referenceNo,
@@ -78,18 +83,16 @@ function fromParty(loaded: PartyLedgerUnifiedMainResult, scope: StatementScope):
       debit: row.debit,
       credit: row.credit,
       runningBalance: row.runningBalance,
-      branchId: loaded.unifiedRows[index]?.branchId ?? null,
-      detail: row.mutations.map((step) => step.journalEntryId).reverse().find(Boolean)
-        ? {
-            referenceNumber: [...row.mutations].reverse().find((step) => step.journalEntryId)!.journalEntryId!,
-            journalEntryIdHint: [...row.mutations].reverse().find((step) => step.journalEntryId)!.journalEntryId!,
-          }
+      branchId: unified?.branchId ?? null,
+      detail: journalId
+        ? { referenceNumber: journalId, journalEntryIdHint: journalId }
         : row.paymentId
           ? { referenceNumber: row.paymentId }
           : row.sourceDocumentId
             ? { referenceNumber: row.sourceDocumentId }
             : null,
-    })),
+      };
+    }),
   };
 }
 
@@ -139,19 +142,21 @@ export function useStatementQuickView(input: {
   });
   const now = input.now ?? (() => Date.now());
 
-  const invalidate = useCallback((companyId: string | null) => {
+  const invalidate = useCallback((companyId: string | null, userId: string | null) => {
     clearStatementCache(cache);
     setSnapshot(null);
     setError(null);
     setSession((current) => {
-      const next = resetQuickViewForCompany(current, companyId);
+      const next = current.companyId !== companyId
+        ? { ...resetQuickViewForCompany(current, companyId), userId }
+        : { ...current, open: false, requestId: null, userId, generation: current.generation + 1 };
       sessionRef.current = next;
       return next;
     });
   }, []);
 
   useEffect(() => {
-    invalidate(input.companyId);
+    invalidate(input.companyId, input.userId ?? null);
   }, [input.companyId, input.userId, invalidate]);
 
   useEffect(() => {
@@ -237,6 +242,7 @@ export function useStatementQuickView(input: {
         });
         built = fromParty(loaded, scopeChoice);
       } else if (target.role === 'worker') {
+        const { accountingService } = await import('@/app/services/accountingService');
         const entries = await accountingService.getWorkerPartyGlJournalLedger(
           target.entityId,
           input.companyId,
@@ -246,6 +252,7 @@ export function useStatementQuickView(input: {
         );
         built = fromAccountEntries(entries, scopeChoice, 'getWorkerPartyGlJournalLedger');
       } else {
+        const { accountingService } = await import('@/app/services/accountingService');
         const entries = await accountingService.getAccountLedger(
           target.entityId,
           input.companyId,

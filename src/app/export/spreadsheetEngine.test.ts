@@ -387,7 +387,13 @@ test('vector and raster PDFs keep Urdu, Chinese, and mixed glyphs', async () => 
     const file = join(dir, `vec-${name}.pdf`);
     writeFileSync(file, bytes);
     const text = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
-    assert.equal(text.status, 0, text.stderr);
+    assert.equal(
+      text.status,
+      0,
+      text.error
+        ? `pdftotext failed to start: ${text.error.message}`
+        : text.stderr || `pdftotext status ${text.status}`,
+    );
     const hasArabic = /[\u0600-\u06FF\uFB50-\uFEFF]/.test(text.stdout);
     const hasCjk = /[\u3400-\u9FFF]/.test(text.stdout);
     if (name === 'urdu') assert.equal(hasArabic, true);

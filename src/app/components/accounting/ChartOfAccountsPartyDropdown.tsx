@@ -5,6 +5,7 @@ import { Button } from '@/app/components/ui/button';
 import { Badge } from '@/app/components/ui/badge';
 import { cn } from '@/app/components/ui/utils';
 import type { PartyGlRow } from '@/app/services/controlAccountBreakdownService';
+import { StatementLink } from '@/app/components/reports/statement-quick-view/StatementQuickViewProvider';
 
 export type ChartOfAccountsPartyDropdownProps = {
   formatCurrency: (n: number) => string;
@@ -143,6 +144,11 @@ export function ChartOfAccountsPartyDropdown({
                     {b.label}
                   </Badge>
                   <span className="text-sm text-gray-100 truncate">{r.name}</span>
+                  <StatementLink
+                    entityId={r.contactId}
+                    role={r.kind === 'ap' ? 'supplier' : r.kind === 'worker_net' ? 'worker' : 'customer'}
+                    label={r.name}
+                  />
                 </div>
                 <span
                   className={cn(

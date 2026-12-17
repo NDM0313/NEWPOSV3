@@ -11,6 +11,7 @@ import { ReportActions } from './ReportActions';
 import { PdfPreviewModal, type PdfPreviewOrientation } from '@/app/components/shared/PdfPreviewModal';
 import { useReportExport } from './shared/useReportExport';
 import { useDatasetSeal } from '@/app/export/useDatasetSeal';
+import { StatementLink } from './statement-quick-view/StatementQuickViewProvider';
 import { CashBookReportPreview } from './shared/CashBookReportPreview';
 import {
   buildRoznamchaPrintRows,
@@ -1523,6 +1524,11 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
                       </td>
                       <td className="px-4 py-3">
                         <AccountBadge accountLabel={r.accountName ?? r.accountLabel} liquidity={r.accountType} />
+                        <StatementLink
+                          entityId={r.paymentAccountId}
+                          role={r.accountType === 'bank' ? 'bank' : r.accountType === 'wallet' ? 'wallet' : r.accountType === 'cash' ? 'cash' : 'gl'}
+                          label={r.accountName ?? r.accountLabel}
+                        />
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-[var(--erp-money-positive)]">
                         {r.cashIn > 0 ? r.cashIn.toLocaleString() : '—'}

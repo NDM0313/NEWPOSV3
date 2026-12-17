@@ -31,10 +31,8 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/tooltip';
 import { cn } from '@/app/components/ui/utils';
 import { useSupabase } from '@/app/context/SupabaseContext';
-import { useNavigation } from '@/app/context/NavigationContext';
 import { useDatasetSeal } from '@/app/export/useDatasetSeal';
-import { StatementQuickViewDialog } from './statement-quick-view/StatementQuickViewDialog';
-import { useStatementQuickView } from './statement-quick-view/useStatementQuickView';
+import { useStatementController } from './statement-quick-view/StatementQuickViewProvider';
 import { statementChoices } from './statement-quick-view/statementQuickViewState';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { formatAmount } from '@/app/utils/formatCurrency';
@@ -101,7 +99,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
     branchId: branchId ?? null,
     allBranches: !branchId,
   });
-  const { openPartyLedger } = useNavigation();
+  const statements = useStatementController();
   const { formatCurrency } = useFormatCurrency();
 
   const [rows, setRows] = useState<CustomersSuppliersReportRow[]>([]);
@@ -163,13 +161,6 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
     : endDate;
 
   const periodLabel = `${effectiveStartDate} — ${effectiveEndDate}`;
-  const quick = useStatementQuickView({
-    companyId,
-    branchId,
-    dateFrom: effectiveStartDate,
-    dateTo: effectiveEndDate,
-  });
-  const statementFocusRef = useRef<HTMLButtonElement | null>(null);
 
   const load = useCallback(async () => {
     const ticket = dataset.beginFetch();
@@ -320,10 +311,14 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
                 key={role}
                 type="button"
                 className="text-blue-400 text-left truncate underline-offset-2 hover:underline"
+                data-statement-role={role}
+                data-statement-entity={row.contactId}
                 title={`Open ${role} statement for ${row.contactName}`}
-                onClick={(event) => {
-                  statementFocusRef.current = event.currentTarget;
-                  quick.open({ entityId: row.contactId, role, label: row.contactName });
+                onClick={() => {
+                  statements.open(
+                    { entityId: row.contactId, role, label: row.contactName },
+                    { branchId: branchId ?? null, dateFrom: effectiveStartDate, dateTo: effectiveEndDate },
+                  );
                 }}
               >
                 {choices.length === 1 ? row.contactName : `${row.contactName} · ${role}`}
@@ -806,25 +801,6 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
           </>
         )}
       </div>
-      <StatementQuickViewDialog
-        open={quick.session.open}
-        target={quick.session.target}
-        periodLabel={periodLabel}
-        loading={quick.loading}
-        error={quick.error}
-        result={quick.result}
-        scope={quick.scope}
-        scopeLabel={quick.scopeLabel}
-        actionsEnabled={Boolean(quick.scope) && !quick.loading && !quick.error && Boolean(quick.result)}
-        restoreFocusRef={statementFocusRef}
-        onClose={quick.close}
-        onRetry={quick.retry}
-        onOpenFull={() => {
-          const target = quick.session.target;
-          if (!target) return;
-          openPartyLedger({ contactId: target.entityId, contactName: target.label, contactType: target.role });
-        }}
-      />
     </div>
   );
 }

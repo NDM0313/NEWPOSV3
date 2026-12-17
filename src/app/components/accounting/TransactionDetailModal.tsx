@@ -489,7 +489,6 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       setGenericPaymentEditor(null);
       setRentalForPaymentDialog(null);
       setTxnHasActiveCorrectionReversal(false);
-      setJournalQuickEditOpen(false);
       setExpenseReceiptUrl(null);
       setExpenseDocumentNo(null);
       setSourceDocumentAttachments(null);

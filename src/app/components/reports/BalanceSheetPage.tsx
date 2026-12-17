@@ -24,6 +24,7 @@ import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner
 import { useNavigation } from '@/app/context/NavigationContext';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/app/components/ui/utils';
+import { StatementLink, statementKindForAccount } from './statement-quick-view/StatementQuickViewProvider';
 import { canAccessBsPlUnifiedPreview } from '@/app/lib/accounting/bsPlUnifiedPreviewAccess';
 import {
   compareBalanceSheetUnifiedPreview,
@@ -236,6 +237,11 @@ function SectionBlock({
                 <li key={i.code || i.name} className={`flex justify-between items-center gap-2 text-sm ${i.amount < -0.005 ? 'bg-amber-500/10 -mx-2 px-2 rounded' : ''}`}>
                   <span className="text-muted-foreground flex items-center gap-2 min-w-0">
                     {i.name}
+                    <StatementLink
+                      entityId={i.accountId}
+                      role={statementKindForAccount(undefined, i.name)}
+                      label={i.name}
+                    />
                     {i.amount < -0.005 && (
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" title="Unusual negative balance — check ledger" />
                     )}
@@ -699,7 +705,16 @@ export const BalanceSheetPage: React.FC<{
                         title="Open Account Statements for this party"
                       >
                         <td className="py-2 px-3 font-mono text-xs text-muted-foreground">{formatPartyCode(r)}</td>
-                        <td className="py-2 px-3 text-gray-200 truncate max-w-[220px]">{r.name}</td>
+                        <td className="py-2 px-3 text-gray-200 truncate max-w-[220px]">
+                          <span className="inline-flex items-center gap-2">
+                            {r.name}
+                            <StatementLink
+                              entityId={r.contactId}
+                              role={partyKind === 'ar' ? 'customer' : 'supplier'}
+                              label={r.name}
+                            />
+                          </span>
+                        </td>
                         <td className="py-2 px-3 text-right tabular-nums text-foreground shrink-0">
                           {formatCurrency(r.glAmount)}
                         </td>

@@ -76,6 +76,7 @@ export function StatementQuickViewDialog(props: {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [detail, setDetail] = useState<{ referenceNumber: string; journalEntryIdHint?: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
   const previewFrame = useRef<HTMLIFrameElement | null>(null);
 
   useEffect(() => {
@@ -114,7 +115,6 @@ export function StatementQuickViewDialog(props: {
 
   if (!props.open || !props.target) return null;
 
-  const [query, setQuery] = useState('');
   const visibleRows = (props.result?.rows ?? []).filter((row) => {
     const haystack = `${row.date} ${row.referenceNo} ${row.typeLabel} ${row.description}`.toLowerCase();
     return haystack.includes(query.trim().toLowerCase());
