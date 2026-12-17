@@ -53,18 +53,21 @@ export function exportToExcel(data: ExportData, filename: string = 'report'): Pr
   });
 }
 
+export async function producePdfBlob(data: ExportData, filename = 'report'): Promise<Blob> {
+  const payload = checked(data);
+  try {
+    const { buildTabularPdfBlob } = await import('@/app/export/tabularPdf');
+    return await buildTabularPdfBlob(payload, filename);
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'GLYPH_COVERAGE' || typeof document === 'undefined') throw err;
+    const { rasterTabularPdfBlob } = await import('@/app/export/rasterTabularPdf');
+    return rasterTabularPdfBlob(payload, filename);
+  }
+}
+
 export function exportToPDF(data: ExportData, filename: string = 'report'): Promise<void> {
   return runGuarded(`pdf:${filename}`, async () => {
-    const payload = checked(data);
-    let blob: Blob;
-    try {
-      const { buildTabularPdfBlob } = await import('@/app/export/tabularPdf');
-      blob = await buildTabularPdfBlob(payload, filename);
-    } catch (err) {
-      if ((err as { code?: string }).code !== 'GLYPH_COVERAGE' || typeof document === 'undefined') throw err;
-      const { rasterTabularPdfBlob } = await import('@/app/export/rasterTabularPdf');
-      blob = await rasterTabularPdfBlob(payload, filename);
-    }
+    const blob = await producePdfBlob(data, filename);
     if (blob.size < 5) throw new Error('PDF export was empty.');
     downloadBlob(blob, safeExportFilename(filename, 'pdf'));
   });

@@ -54,7 +54,7 @@
     "remediation:export-prod-approval": "node scripts/ledger-remediation/export-production-remediation-approval-manifest.mjs",
     "test:bootstrap": "npx tsx --test src/app/config/moduleConfigSemantics.test.ts",
     "test:permissions": "npx tsx --test src/app/utils/checkPermission.test.ts erp-mobile-app/src/api/permissions.test.ts",
-    "test:export": "npx tsx --test src/app/export/spreadsheetEngine.test.ts src/app/components/reports/statement-quick-view/statementQuickViewState.test.ts",
+    "test:export": "npx tsx --test src/app/export/spreadsheetEngine.test.ts src/app/components/reports/statement-quick-view/statementQuickViewState.test.ts src/app/components/reports/statement-quick-view/statementQuickViewMount.test.tsx",
     "test:mobile:date": "npx tsx --test erp-mobile-app/src/lib/dateRangePresets.test.ts",
     "report:bootstrap-gap": "npx tsx scripts/generate-bootstrap-gap-report.ts"
   },
@@ -128,11 +128,14 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.12",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "4.7.0",
     "autoprefixer": "^10.4.23",
     "dotenv": "^16.6.1",
+    "jsdom": "^31.3.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.18",
     "vite": "^6.4.3",

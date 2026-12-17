@@ -36,6 +36,7 @@ import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { StatementQuickViewDialog } from './statement-quick-view/StatementQuickViewDialog';
 import { useStatementQuickView } from './statement-quick-view/useStatementQuickView';
 import { partyRoleForContact } from './statement-quick-view/statementQuickViewState';
+import { UnifiedLedgerView } from '@/app/components/shared/UnifiedLedgerView';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { formatAmount } from '@/app/utils/formatCurrency';
 import { toast } from 'sonner';
@@ -170,6 +171,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
     dateTo: effectiveEndDate,
   });
   const statementFocusRef = useRef<HTMLButtonElement | null>(null);
+  const [workerView, setWorkerView] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(async () => {
     const ticket = dataset.beginFetch();
@@ -307,6 +309,18 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
       case 'contact': {
         const role = partyRoleForContact(row.contactType, contactType);
         if (!role) {
+          if (row.contactType === 'worker' && /^[0-9a-f-]{36}$/i.test(row.contactId)) {
+            return (
+              <button
+                type="button"
+                className="text-blue-400 text-left truncate max-w-[220px] block underline-offset-2 hover:underline"
+                title={`Open worker ledger for ${row.contactName}`}
+                onClick={() => setWorkerView({ id: row.contactId, name: row.contactName })}
+              >
+                {row.contactName}
+              </button>
+            );
+          }
           return (
             <span className="text-left truncate max-w-[220px] block" title={row.contactName}>
               {row.contactName}
@@ -817,6 +831,13 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
           if (!target) return;
           openPartyLedger({ contactId: target.entityId, contactName: target.label, contactType: target.role });
         }}
+      />
+      <UnifiedLedgerView
+        isOpen={workerView != null}
+        onClose={() => setWorkerView(null)}
+        entityType="worker"
+        entityName={workerView?.name ?? ''}
+        entityId={workerView?.id}
       />
     </div>
   );
