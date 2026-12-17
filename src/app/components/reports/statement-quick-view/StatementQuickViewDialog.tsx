@@ -158,7 +158,9 @@ export function StatementQuickViewDialog(props: {
       window.removeEventListener('popstate', onPop);
       if (!openRef.current && historyToken.current && window.history.state?.statementQuickView) {
         historyToken.current = false;
-        window.history.back();
+        // Firefox applies history.back() after a statement opened later, and that pop closes the new one.
+        const state = { ...(window.history.state as Record<string, unknown>), statementQuickView: false };
+        window.history.replaceState(state, '');
       }
     };
   }, [props.open, props.onClose]);

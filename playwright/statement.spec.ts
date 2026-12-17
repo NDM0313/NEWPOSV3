@@ -294,7 +294,10 @@ async function installMock(page: Page) {
 }
 
 async function openStatement(page: Page, entityId: string) {
-  await page.locator(`[data-statement-entity="${entityId}"]`).first().click();
+  await page.locator(`[data-statement-entity="${entityId}"]`).first().evaluate((button) => {
+    button.scrollIntoView({ block: 'center', inline: 'nearest' });
+    if (button instanceof HTMLElement) button.click();
+  });
   await expect(page.getByRole('dialog')).toBeVisible();
 }
 
