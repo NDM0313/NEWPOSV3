@@ -18,6 +18,7 @@ import { Badge } from '@/app/components/ui/badge';
 import { cn } from '@/app/components/ui/utils';
 import { getControlAccountKind } from '@/app/lib/accountControlKind';
 import type { AccountsHierarchyRowModel } from './useAccountsHierarchyModel';
+import { StatementLink, statementKindForAccount } from '@/app/components/reports/statement-quick-view/StatementQuickViewProvider';
 
 export type { AccountsHierarchyRowModel };
 
@@ -186,6 +187,11 @@ export function AccountsHierarchyList({
                     title={coaRowDetailTooltip || undefined}
                   >
                     <span className="font-semibold text-foreground text-sm sm:text-[15px] leading-tight">{coaPrimaryLabel}</span>
+                    <StatementLink
+                      entityId={account.id}
+                      role={statementKindForAccount(account.type || account.accountType, account.name)}
+                      label={coaPrimaryLabel}
+                    />
                     {coaPartyRoleLabel ? (
                       <Badge className="border-violet-500/35 bg-violet-500/15 text-[10px] uppercase tracking-wide text-violet-200">
                         {coaPartyRoleLabel}

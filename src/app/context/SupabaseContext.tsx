@@ -134,7 +134,7 @@ interface SupabaseContextType {
   supabaseClient: typeof supabase;
 }
 
-const SupabaseContext = createContext<SupabaseContextType | undefined>(undefined);
+export const SupabaseContext = createContext<SupabaseContextType | undefined>(undefined);
 
 export const SupabaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -1077,6 +1077,17 @@ const defaultSupabaseContext: SupabaseContextType = {
   refreshEnablePacking: async () => {},
   supabaseClient: supabase,
 };
+
+export function harnessSupabaseValue(companyId: string, branchId: string | null): SupabaseContextType {
+  return {
+    ...defaultSupabaseContext,
+    companyId,
+    branchId,
+    loading: false,
+    profileLoadComplete: true,
+    userRole: 'admin',
+  };
+}
 
 export const useSupabase = (): SupabaseContextType => {
   const context = useContext(SupabaseContext);

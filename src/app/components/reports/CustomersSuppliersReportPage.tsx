@@ -32,6 +32,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/app/components/ui/too
 import { cn } from '@/app/components/ui/utils';
 import { useSupabase } from '@/app/context/SupabaseContext';
 import { useDatasetSeal } from '@/app/export/useDatasetSeal';
+import { useStatementController } from './statement-quick-view/StatementQuickViewProvider';
+import { statementChoices } from './statement-quick-view/statementQuickViewState';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { formatAmount } from '@/app/utils/formatCurrency';
 import { toast } from 'sonner';
@@ -97,6 +99,7 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
     branchId: branchId ?? null,
     allBranches: !branchId,
   });
+  const statements = useStatementController();
   const { formatCurrency } = useFormatCurrency();
 
   const [rows, setRows] = useState<CustomersSuppliersReportRow[]>([]);
@@ -292,12 +295,38 @@ export function CustomersSuppliersReportPage({ startDate, endDate, branchId }: P
 
   const renderCell = (row: CustomersSuppliersReportRow, col: CustomersSuppliersColumnKey) => {
     switch (col) {
-      case 'contact':
+      case 'contact': {
+        const choices = statementChoices(row.contactType, contactType);
+        if (choices.length === 0 || !/^[0-9a-f-]{36}$/i.test(row.contactId)) {
+          return (
+            <span className="text-left truncate max-w-[220px] block" title={row.contactName}>
+              {row.contactName}
+            </span>
+          );
+        }
         return (
-          <span className="text-blue-400 text-left truncate max-w-[220px] block" title={row.contactName}>
-            {row.contactName}
+          <span className="flex flex-col items-start max-w-[220px]">
+            {choices.map((role) => (
+              <button
+                key={role}
+                type="button"
+                className="text-blue-400 text-left truncate underline-offset-2 hover:underline"
+                data-statement-role={role}
+                data-statement-entity={row.contactId}
+                title={`Open ${role} statement for ${row.contactName}`}
+                onClick={() => {
+                  statements.open(
+                    { entityId: row.contactId, role, label: row.contactName },
+                    { branchId: branchId ?? null, dateFrom: effectiveStartDate, dateTo: effectiveEndDate },
+                  );
+                }}
+              >
+                {choices.length === 1 ? row.contactName : `${row.contactName} · ${role}`}
+              </button>
+            ))}
           </span>
         );
+      }
       case 'totalPurchase':
         return renderAmountCell(row.totalPurchase);
       case 'totalPurchaseReturn':

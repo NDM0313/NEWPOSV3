@@ -172,7 +172,7 @@ function applyTrialBalanceArApPresentation(
 
 export interface ProfitLossSection {
   label: string;
-  items: { name: string; amount: number; code?: string }[];
+  items: { name: string; amount: number; code?: string; accountId?: string }[];
   total: number;
 }
 
@@ -207,6 +207,8 @@ export interface BalanceSheetLineItem {
   bs_liability_group?: BalanceSheetLiabilityGroup;
   /** Party drilldown in UI (1100 / 2000 control lines). */
   drilldownControl?: 'ar' | 'ap';
+  /** GL account already loaded for this line. */
+  accountId?: string;
 }
 
 export interface BalanceSheetSection {
@@ -535,9 +537,9 @@ export const accountingReportsService = {
     options?: { compareStartDate?: string; compareEndDate?: string }
   ): Promise<ProfitLossResult> {
     const tb = await this.getTrialBalance(companyId, startDate, endDate, branchId);
-    const revenueItems: { name: string; amount: number; code?: string }[] = [];
-    const costItems: { name: string; amount: number; code?: string }[] = [];
-    const expenseItems: { name: string; amount: number; code?: string }[] = [];
+    const revenueItems: { name: string; amount: number; code?: string; accountId?: string }[] = [];
+    const costItems: { name: string; amount: number; code?: string; accountId?: string }[] = [];
+    const expenseItems: { name: string; amount: number; code?: string; accountId?: string }[] = [];
 
     let totalRevenue = 0;
     let totalCost = 0;
@@ -548,17 +550,17 @@ export const accountingReportsService = {
       const expenseAmount = cat === 'expense' ? r.debit - r.credit : 0;
       if (cat === 'revenue' && revenueAmount !== 0) {
         totalRevenue += revenueAmount;
-        revenueItems.push({ name: r.account_name, amount: revenueAmount, code: r.account_code });
+        revenueItems.push({ name: r.account_name, amount: revenueAmount, code: r.account_code, accountId: r.account_id });
       } else if (cat === 'expense' && expenseAmount > 0) {
         const code = String(r.account_code ?? '').trim();
         const typeLower = (r.account_type || '').toLowerCase();
         const isCostOfProduction = COST_OF_PRODUCTION_CODES.has(code) || typeLower.includes('cogs') || typeLower.includes('cost');
         if (isCostOfProduction) {
           totalCost += expenseAmount;
-          costItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code });
+          costItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code, accountId: r.account_id });
         } else {
           totalExpenses += expenseAmount;
-          expenseItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code });
+          expenseItems.push({ name: r.account_name, amount: expenseAmount, code: r.account_code, accountId: r.account_id });
         }
       }
     });
@@ -696,6 +698,7 @@ export const accountingReportsService = {
           name: a.name || '',
           amount: displayAmount,
           code: a.code || '',
+          accountId: a.id,
           bs_asset_group,
           drilldownControl: codeTrim === '1100' ? 'ar' : undefined,
         });
@@ -717,6 +720,7 @@ export const accountingReportsService = {
           name: a.name || '',
           amount: displayAmount,
           code: a.code || '',
+          accountId: a.id,
           bs_liability_group,
           drilldownControl: codeTrim === '2000' ? 'ap' : undefined,
         });
@@ -724,7 +728,7 @@ export const accountingReportsService = {
         // Negate TB balance: normal credit-heavy equity → positive in BS.
         const displayAmount = (-amount) + 0;
         totalEquity += displayAmount;
-        equityItems.push({ name: a.name || '', amount: displayAmount, code: a.code || '' });
+        equityItems.push({ name: a.name || '', amount: displayAmount, code: a.code || '', accountId: a.id });
       } else if (cat === 'revenue' || cat === 'expense') {
         revenueExpenseBalanceSum += amount;
       }

@@ -20,6 +20,7 @@ import { PublicContactForm } from './components/public/PublicContactForm';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
 import { useSettings } from './context/SettingsContext';
 import { GlobalFilterProvider } from './context/GlobalFilterContext';
+import { StatementQuickViewProvider } from './components/reports/statement-quick-view/StatementQuickViewProvider';
 import { LoadingProvider } from './context/LoadingContext';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { KeyboardShortcutsModal } from './components/shared/KeyboardShortcutsModal';
@@ -488,11 +489,13 @@ export default function App() {
                               <ProductionProvider>
                                 <LoadingProvider>
                                   <NavigationProvider>
+                                    <StatementQuickViewProvider>
                                     <Suspense fallback={<GlobalSuspenseFallback />}>
                                       <AppContent />
                                     </Suspense>
                                     <Toaster position="bottom-right" theme="dark" />
                                     <KeyboardShortcutsModal />
+                                    </StatementQuickViewProvider>
                                   </NavigationProvider>
                                 </LoadingProvider>
                               </ProductionProvider>

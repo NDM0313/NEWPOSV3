@@ -108,6 +108,8 @@ interface TransactionDetailModalProps {
   autoScrollToAudit?: boolean;
   onAutoScrollToAuditConsumed?: () => void;
   /** When opened from Account Ledger, suppress accounting tab switch on unified edit launch. */
+  /** Opened from a statement quick view: show the loaded transaction and hide edit, void, and delete. */
+  readOnly?: boolean;
   editOrigin?: AddEntryV2Origin;
 }
 
@@ -314,6 +316,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   onAutoOpenPaymentTraceConsumed,
   autoScrollToAudit = false,
   onAutoScrollToAuditConsumed,
+  readOnly = false,
   editOrigin,
 }) => {
   const { companyId, branchId, userRole } = useSupabase();
@@ -486,7 +489,6 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       setGenericPaymentEditor(null);
       setRentalForPaymentDialog(null);
       setTxnHasActiveCorrectionReversal(false);
-      setJournalQuickEditOpen(false);
       setExpenseReceiptUrl(null);
       setExpenseDocumentNo(null);
       setSourceDocumentAttachments(null);
@@ -961,14 +963,14 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   }, [transaction, transactionForUnifiedPolicy, companyId, openDrawer, setCurrentView, onClose, editOrigin]);
 
   useEffect(() => {
-    if (!autoLaunchUnifiedEdit || !isOpen || loading || !transaction) return;
+    if (readOnly || !autoLaunchUnifiedEdit || !isOpen || loading || !transaction) return;
     if (autoLaunchConsumedRef.current) return;
     autoLaunchConsumedRef.current = true;
     void (async () => {
       await runUnifiedEdit();
       onAutoLaunchUnifiedEditConsumed?.();
     })();
-  }, [autoLaunchUnifiedEdit, isOpen, loading, transaction, runUnifiedEdit, onAutoLaunchUnifiedEditConsumed]);
+  }, [autoLaunchUnifiedEdit, isOpen, loading, transaction, runUnifiedEdit, onAutoLaunchUnifiedEditConsumed, readOnly]);
 
   const journalLines = useMemo(() => {
     if (!transaction?.lines) return [];
@@ -1820,6 +1822,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                   Basic Information
                 </h3>
                 <div className="flex flex-wrap gap-2 max-w-full min-w-0">
+                  {!readOnly && (<>
                   {useTransactionActionPanel ? (
                     <>
                       <TransactionActionPanel
@@ -1982,6 +1985,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                       </Button>
                     </>
                   )}
+                  </>)}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 text-sm">

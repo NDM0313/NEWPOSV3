@@ -1,0 +1,12 @@
+source cell: خریدار INV-1 供应商
+tesseract: tesseract /tmp/mixed-ocr-1.png stdout -l urd+chi_sim+eng --psm 6
+recognized:
+Mixed cell
+Note
+INV-1 供应 商 ‏خریدار‎
+Page 1 of 1
+
+INV-1 matches.
+خریدار is present.
+供应商 is present as 供应 商 (a space before 商).
+No numeric amount is in this cell. The identifier INV-1 matches.

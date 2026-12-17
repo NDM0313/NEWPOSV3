@@ -20,6 +20,8 @@ import {
 import { cn } from "@/app/components/ui/utils";
 import { useNavigation } from '@/app/context/NavigationContext';
 import { useSupabase } from '@/app/context/SupabaseContext';
+import { StatementLink } from '@/app/components/reports/statement-quick-view/StatementQuickViewProvider';
+import { statementChoices } from '@/app/components/reports/statement-quick-view/statementQuickViewState';
 import { contactService } from '@/app/services/contactService';
 import { branchService, type Branch } from '@/app/services/branchService';
 import { accountingReportsService } from '@/app/services/accountingReportsService';
@@ -2102,6 +2104,14 @@ export const ContactsPage = () => {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <div className="text-sm font-medium text-foreground truncate leading-[1.3]">{contact.name}</div>
+                            {statementChoices(
+                              contact.type === 'worker' || contact.type === 'supplier' || contact.type === 'both' || contact.type === 'customer'
+                                ? contact.type
+                                : 'customer',
+                              'both',
+                            ).map((role) => (
+                              <StatementLink key={role} entityId={contact.id} role={role} label={contact.name} />
+                            ))}
                             {(contact.is_default === true || (contact.is_system_generated && contact.system_type === 'walking_customer')) && (
                               <Badge className="bg-muted/50 text-muted-foreground border-gray-600 text-[10px] px-1.5 py-0 h-4">
                                 System

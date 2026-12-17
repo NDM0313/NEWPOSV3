@@ -93,6 +93,7 @@ export function mapUnifiedTrialBalanceToBalanceSheetMain(args: {
         name: a.name || '',
         amount: displayAmount,
         code: a.code || '',
+        accountId: a.id,
         bs_asset_group: classifyBalanceSheetAsset(
           { code: a.code, name: a.name, type: a.type, parent_id: a.parent_id },
           accountMapForBs,
@@ -106,6 +107,7 @@ export function mapUnifiedTrialBalanceToBalanceSheetMain(args: {
         name: a.name || '',
         amount: displayAmount,
         code: a.code || '',
+        accountId: a.id,
         bs_liability_group: classifyBalanceSheetLiability(
           { code: a.code, name: a.name, type: a.type, parent_id: a.parent_id },
           accountMapForBs,
@@ -115,7 +117,7 @@ export function mapUnifiedTrialBalanceToBalanceSheetMain(args: {
     } else if (cat === 'equity') {
       const displayAmount = -amount + 0;
       totalEquity += displayAmount;
-      equityItems.push({ name: a.name || '', amount: displayAmount, code: a.code || '' });
+      equityItems.push({ name: a.name || '', amount: displayAmount, code: a.code || '', accountId: a.id });
     } else if (cat === 'revenue' || cat === 'expense') {
       revenueExpenseBalanceSum += amount;
     }

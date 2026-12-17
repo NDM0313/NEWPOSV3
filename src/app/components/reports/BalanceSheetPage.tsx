@@ -24,6 +24,7 @@ import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner
 import { useNavigation } from '@/app/context/NavigationContext';
 import { supabase } from '@/lib/supabase';
 import { cn } from '@/app/components/ui/utils';
+import { StatementLink, statementKindForAccount } from './statement-quick-view/StatementQuickViewProvider';
 import { canAccessBsPlUnifiedPreview } from '@/app/lib/accounting/bsPlUnifiedPreviewAccess';
 import {
   compareBalanceSheetUnifiedPreview,
@@ -217,12 +218,16 @@ function SectionBlock({
   formatCurrency,
   sectionTotal,
   onPartyDrilldown,
+  branchId,
+  asOfDate,
 }: {
   title: string;
   grouped: GroupedItem[];
   formatCurrency: (n: number) => string;
   sectionTotal: number;
   onPartyDrilldown?: (kind: 'ar' | 'ap') => void;
+  branchId?: string;
+  asOfDate?: string;
 }) {
   return (
     <div className="rounded-xl border border-border bg-muted/40 p-6">
@@ -236,6 +241,14 @@ function SectionBlock({
                 <li key={i.code || i.name} className={`flex justify-between items-center gap-2 text-sm ${i.amount < -0.005 ? 'bg-amber-500/10 -mx-2 px-2 rounded' : ''}`}>
                   <span className="text-muted-foreground flex items-center gap-2 min-w-0">
                     {i.name}
+                    <StatementLink
+                      entityId={i.accountId}
+                      role={statementKindForAccount(undefined, i.name)}
+                      label={i.name}
+                      branchId={branchId}
+                      dateTo={asOfDate}
+                      dateFrom="1900-01-01"
+                    />
                     {i.amount < -0.005 && (
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" title="Unusual negative balance — check ledger" />
                     )}
@@ -615,6 +628,8 @@ export const BalanceSheetPage: React.FC<{
           formatCurrency={formatCurrency}
           sectionTotal={data.totalAssets}
           onPartyDrilldown={openPartyDrilldown}
+          branchId={branchId}
+          asOfDate={asOfDate}
         />
         <SectionBlock
           title={data.liabilities.label}
@@ -622,12 +637,16 @@ export const BalanceSheetPage: React.FC<{
           formatCurrency={formatCurrency}
           sectionTotal={data.liabilities.total}
           onPartyDrilldown={openPartyDrilldown}
+          branchId={branchId}
+          asOfDate={asOfDate}
         />
         <SectionBlock
           title={data.equity.label}
           grouped={groupedEquity.length > 0 ? groupedEquity : [{ groupLabel: 'Equity', items: data.equity.items, subtotal: data.equity.total }]}
           formatCurrency={formatCurrency}
           sectionTotal={data.equity.total}
+          branchId={branchId}
+          asOfDate={asOfDate}
         />
       </div>
       <div className="rounded-xl border border-border bg-accent/30 p-4 flex justify-between items-center">
@@ -699,7 +718,16 @@ export const BalanceSheetPage: React.FC<{
                         title="Open Account Statements for this party"
                       >
                         <td className="py-2 px-3 font-mono text-xs text-muted-foreground">{formatPartyCode(r)}</td>
-                        <td className="py-2 px-3 text-gray-200 truncate max-w-[220px]">{r.name}</td>
+                        <td className="py-2 px-3 text-gray-200 truncate max-w-[220px]">
+                          <span className="inline-flex items-center gap-2">
+                            {r.name}
+                            <StatementLink
+                              entityId={r.contactId}
+                              role={partyKind === 'ar' ? 'customer' : 'supplier'}
+                              label={r.name}
+                            />
+                          </span>
+                        </td>
                         <td className="py-2 px-3 text-right tabular-nums text-foreground shrink-0">
                           {formatCurrency(r.glAmount)}
                         </td>

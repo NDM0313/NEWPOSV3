@@ -23,6 +23,7 @@ import { exportToExcel, ExportData } from '@/app/utils/exportUtils';
 import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { ReportBasisBanner } from '@/app/components/accounting/ReportBasisBanner';
 import { AccountLedgerView } from '@/app/components/accounting/AccountLedgerView';
+import { StatementLink, statementKindForAccount } from './statement-quick-view/StatementQuickViewProvider';
 import {
   computeTrialBalanceTotals,
   mergeTrialBalanceSearchResults,
@@ -711,6 +712,14 @@ export const TrialBalancePage: React.FC<{
                       }
                     >
                       <span className="inline-block">{row.account_name}</span>
+                      <StatementLink
+                        entityId={row.account_id}
+                        role={statementKindForAccount(row.account_type, row.account_name)}
+                        label={row.account_name}
+                        branchId={branchId}
+                        dateFrom={startDate}
+                        dateTo={endDate}
+                      />
                       {tbPresentation === 'canonical' && (row.source_account_count || 0) > 1 ? (
                         <span
                           className="inline-flex items-center rounded bg-sky-500/15 text-sky-300 text-[10px] font-medium px-1.5 py-0.5"

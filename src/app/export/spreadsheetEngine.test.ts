@@ -387,7 +387,13 @@ test('vector and raster PDFs keep Urdu, Chinese, and mixed glyphs', async () => 
     const file = join(dir, `vec-${name}.pdf`);
     writeFileSync(file, bytes);
     const text = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
-    assert.equal(text.status, 0, text.stderr);
+    assert.equal(
+      text.status,
+      0,
+      text.error
+        ? `pdftotext failed to start: ${text.error.message}`
+        : text.stderr || `pdftotext status ${text.status}`,
+    );
     const hasArabic = /[\u0600-\u06FF\uFB50-\uFEFF]/.test(text.stdout);
     const hasCjk = /[\u3400-\u9FFF]/.test(text.stdout);
     if (name === 'urdu') assert.equal(hasArabic, true);
@@ -459,14 +465,21 @@ test('vector and raster PDFs keep Urdu, Chinese, and mixed glyphs', async () => 
         const ppm = spawnSync('pdftoppm', ['-r', '40', '-png', file, join(dir, `ras-${name}`)]);
         assert.equal(ppm.status, 0);
       }
+      const mixedStarted = Date.now();
       const mixedCell = await send('Runtime.evaluate', {
-        expression: `window.run(${JSON.stringify({ title: 'Mixed cell', headers: ['Note'], rows: [['سلام 中文']] })})`,
+        expression: `window.run(${JSON.stringify({ title: 'Mixed cell', headers: ['Note'], rows: [['خریدار INV-1 供应商']] })})`,
         awaitPromise: true,
         returnByValue: true,
       }, attached.sessionId);
+      const mixedMs = Date.now() - mixedStarted;
       assert.ok(mixedCell.result?.value, 'mixed cell raster');
+      const mixedBytes = Buffer.from(mixedCell.result.value, 'base64');
       const mixedFile = join(dir, 'ras-mixed-cell.pdf');
-      writeFileSync(mixedFile, Buffer.from(mixedCell.result.value, 'base64'));
+      writeFileSync(mixedFile, mixedBytes);
+      writeFileSync('docs/evidence/export-share/downloads/mixed-urdu-english-chinese.pdf', mixedBytes);
+      assert.ok(mixedBytes.length > 1000 && mixedBytes.length < 5_000_000, `mixed cell bytes ${mixedBytes.length}`);
+      assert.ok(mixedMs < 30_000, `mixed cell took ${mixedMs}ms`);
+      console.log(`MIXED_CELL_MS ${mixedMs} BYTES ${mixedBytes.length}`);
       const mixedInfo = spawnSync('pdfinfo', [mixedFile], { encoding: 'utf8' });
       assert.match(mixedInfo.stdout, /Pages:\s+[1-9]/);
       const many = await send('Runtime.evaluate', {

@@ -14,6 +14,7 @@ import { Button } from '../ui/button';
 import { Loader2, BookOpen, ChevronDown, ChevronUp, ChevronsUpDown, Pencil, Search } from 'lucide-react';
 import { cn } from '../ui/utils';
 import { exportToExcel } from '@/app/utils/exportUtils';
+import { StatementLink } from './statement-quick-view/StatementQuickViewProvider';
 import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { Input } from '../ui/input';
 import {
@@ -70,6 +71,8 @@ export interface DayBookEntry {
   fromAccount: string;
   toAccount: string;
   economicMeaning: string;
+  /** journal_entry_lines.account_id already loaded with the line. */
+  accountId: string | null;
   /** True when a non-void correction_reversal JE references this journal header — same lock as Journal Entries. */
   hasActiveCorrectionReversal?: boolean;
   /** Voided voucher headers are excluded from balance checks (audit mode may still list them). */
@@ -353,6 +356,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
         const lines =
           (je.lines as Array<{
             id?: string;
+            account_id?: string;
             debit?: number;
             credit?: number;
             description?: string;
@@ -382,7 +386,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
         const desc = stripJournalEditAuditSuffix(String(je.description ?? '')) + descSuffix;
         const type = refTypeToDisplayType(refType);
 
-        type Fmt = { lineId: string; debit: number; credit: number; accountStr: string; lineDesc: string };
+        type Fmt = { lineId: string; debit: number; credit: number; accountStr: string; lineDesc: string; accountId: string | null };
         const formatted: Fmt[] = [];
         let lineIdx = 0;
         for (const line of lines) {
@@ -401,6 +405,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
           const lineId = line.id != null ? String(line.id) : `i${lineIdx}`;
           lineIdx += 1;
           formatted.push({
+            accountId: line.account_id != null && String(line.account_id).trim() ? String(line.account_id) : null,
             lineId,
             debit,
             credit,
@@ -453,6 +458,7 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
             fromAccount,
             toAccount,
             economicMeaning: meaning,
+            accountId: row.accountId,
             hasActiveCorrectionReversal: Boolean(je.id && reversedOriginalIds.has(String(je.id))),
             isVoid,
           });
@@ -938,7 +944,12 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
                     <td className="px-4 py-3 text-[11px] text-muted-foreground max-w-[12rem] leading-snug" title={e.economicMeaning}>
                       {e.economicMeaning}
                     </td>
-                    <td className="px-4 py-3 text-foreground">{e.account}</td>
+                    <td className="px-4 py-3 text-foreground">
+                      <span className="inline-flex items-center gap-2">
+                        {e.account}
+                        <StatementLink entityId={e.accountId} role="gl" label={e.account} branchId={contextBranchId} dateFrom={dateFrom} dateTo={dateTo} />
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-muted-foreground max-w-xs truncate" title={e.description}>{e.description}</td>
                     <td className="px-4 py-3 text-right font-mono text-[var(--erp-money-positive)]">
                       {e.debit > 0 ? e.debit.toLocaleString() : '—'}

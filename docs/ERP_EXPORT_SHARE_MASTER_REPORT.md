@@ -1,6 +1,6 @@
 # ERP export, PDF, print, download, and share
 
-Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Pull request: https://github.com/NDM0313/NEWPOSV3/pull/41. Commits: `ace6f384` (engines), `647932a4` (report link), `b889aef4` (mobile image). Production (`https://erp.ndmcore.com`, frontend `b5c0ac94`) was not changed.
+Date: 2026-12-17. Export pull request: https://github.com/NDM0313/NEWPOSV3/pull/41 (`123d44a8`). Statement pull request: https://github.com/NDM0313/NEWPOSV3/pull/42 (stacked on #41). This checklist is the only EX01–EX35 record. Production (`https://erp.ndmcore.com`, frontend `b5c0ac94`) was not changed.
 
 ## EX checklist
 
@@ -16,16 +16,16 @@ Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Pull request: h
 | EX08 Preview and download | COMPLETE | Preview and Print stay preview/print. Download PDF and `exportToPDF` produce a `%PDF` file. |
 | EX09 WhatsApp sharing | COMPLETE | File is saved or offered to the share sheet. The message says the file is not attached. No Cloud API, Meta, Chatwoot, or n8n call. |
 | EX10 Email sharing | COMPLETE | Same honest rule. `mailto:` cannot attach a file, and the UI says so. |
-| EX11 Native mobile sharing | PARTIAL | Active mobile reports download `.xlsx` through the copied engine and gate share on the same fetch stamp. Capacitor cancel handling is unchanged. A physical Android or iPhone share sheet was not run. |
-| EX12 Cross-platform compatibility | PARTIAL | Headless OOXML, CSV, and PDF checks passed, including openpyxl and pdftotext. Excel Win/Mac, Safari, Android, iPhone, PWA, and the native app are MANUAL QA REQUIRED. |
-| EX13 Unicode and language | PARTIAL | Separate Urdu and Chinese cells embed Noto Naskh and Droid Sans Fallback, and pdftotext reads them. A cell that mixes both scripts still cannot use one vector font, so the download falls back to the html2canvas path. That mixed-cell raster PDF was produced locally in Chrome. GitHub's runner may skip it when Chrome does not open a debug port. |
+| EX11 Native mobile sharing | PARTIAL | Active mobile reports download `.xlsx` through the copied engine and gate share on the same fetch stamp. Playwright clicks WhatsApp, email, and share and the fallback downloads the file. Capacitor cancel handling is unchanged. A physical Android or iPhone share sheet was not run. |
+| EX12 Cross-platform compatibility | PARTIAL | Chromium, Firefox, and WebKit each passed the three statement tests (9 passed, `playwright-results.json`). Firefox cannot patch `print` on a blob iframe (`Permission denied to access property "print" on cross-origin object`); the preview still opened. Excel Win/Mac, Safari on a phone, Android, iPhone, an installed PWA, and the native app remain MANUAL QA REQUIRED. |
+| EX13 Unicode and language | COMPLETE | Separate Urdu and Chinese cells embed Noto Naskh and Droid Sans Fallback, and pdftotext reads them. One cell `خریدار INV-1 供应商` uses the raster fallback (`downloads/mixed-urdu-english-chinese.pdf`, 74 ms, 25,568 bytes, one page). Tesseract `urd+chi_sim+eng` read `INV-1 供应 商 خریدار` (`mixed-cell-ocr.txt`). `INV-1` matches. `خریدار` is present. `供应商` is present with a space before `商`. |
 | EX14 Company and branch permissions | COMPLETE | Missing scope, a company switch, a branch switch, and a stale request id are rejected. All-branch stays valid only when the fetch was all-branch. Every active export caller now commits that stamp. |
-| EX15 Data and totals parity | PARTIAL | Roznamcha Excel uses the filtered rows plus opening, cash in, cash out, and closing from the same summary. Zero amounts are kept. Ledger math was not edited. Live tie-out against production data was not run. |
-| EX16 Security | PARTIAL | Removed the fake-XLSX XSS print HTML, formula injection on CSV text cells, unsafe filename characters, and the vulnerable `xlsx` writer. Object URLs are revoked. No new public URL. `company-logos` SELECT/INSERT/UPDATE/DELETE still allow any authenticated user (`migrations/20260611120000_company_logos_storage_rls.sql`). A scoped replacement is proposed in `proposals/company-logos-rls.sql` and has not been applied. |
+| EX15 Data and totals parity | PARTIAL | Sanitized fixtures compare two companies and two branches in `partyLedgerLoaderParity.test.ts` and the Playwright report. The live read-only procedure is `docs/accounting/EXPORT_SHARE_READONLY_STAGING_VERIFICATION.md`. It has not been run. Ledger math was not edited. |
+| EX16 Security | PARTIAL | Removed the fake-XLSX XSS print HTML, formula injection on CSV text cells, unsafe filename characters, and the vulnerable `xlsx` writer. Object URLs are revoked. No new public URL. `company-logos` SELECT/INSERT/UPDATE/DELETE still allow any authenticated user (`migrations/20260611120000_company_logos_storage_rls.sql`). Impact, compatibility, and rollback are in `docs/accounting/COMPANY_LOGOS_RLS_PROPOSAL.md`. `proposals/company-logos-rls.sql` is not applied. |
 | EX17 Performance | COMPLETE | Measured in Node. 10,000 rows: about 80 ms, 172,101 bytes. No row cap. |
 | EX18 Duplicate-click protection | COMPLETE | The in-flight guard and report toolbar busy state are tested. Export handlers return the promise, and success toasts run in `.then` or after `await`. |
 | EX19 Automated tests | COMPLETE | `npm run test:export` covers OOXML, openpyxl, scope, caller stamps, and Urdu/Chinese vector plus raster PDFs. CI installs poppler-utils and openpyxl. |
-| EX20 Staging and production deployment | BLOCKED | No deploy. `deploy/ship-frontend.sh` still only retags the running `erp-frontend` image as `erp-frontend:prev` and recreates that container from `erp-frontend:ci`. It does not check out git or SSH. Real staging is blocked because this agent cannot reach the owner's server and there is no owner-approved isolated staging host. Production remains `b5c0ac94`. |
+| EX20 Staging and production deployment | BLOCKED | No deploy. `docs/infra/STAGING_FRONTEND_HANDOFF.md` builds `erp-frontend:staging-<sha>` and runs only `erp-export-staging` on `127.0.0.1`. It does not call `deploy/ship-frontend.sh`, does not use `docker-compose.prod.yml`, and does not retag `erp-frontend:ci` or `erp-frontend:prev`. This agent cannot reach the owner's server. Production remains `b5c0ac94`. |
 | EX21 Documentation and rollback | COMPLETE | This file. |
 
 ## Review follow-up (same PR)
@@ -148,6 +148,8 @@ Sample files were validated by unzipping the OOXML and reading the worksheet XML
 
 BLOCKED. Awaiting the owner's approval. This branch was not merged and was not deployed. No migration, RLS, feature flag, backend, or production data change.
 
+Staging is not this path. `docs/infra/STAGING_FRONTEND_HANDOFF.md` starts a separate `erp-export-staging` container from `erp-frontend:staging-<sha>` on `127.0.0.1`. It must not run `deploy/ship-frontend.sh` or retag `erp-frontend:prev`. The commands below are only for undoing a later production ship.
+
 When the owner later approves a frontend-only ship, the existing path is the GitHub workflow `.github/workflows/deploy-vps.yml`: manual run, deploy checked, confirmation text `ship-reporting-frontend`. That workflow builds `erp-frontend:ci`, loads it on the VPS, and runs `deploy/ship-frontend.sh`, which recreates only the `erp` service. Supabase is not part of that ship.
 
 Rollback, if a later ship must be undone:
@@ -175,6 +177,27 @@ Do not run that until a newer image has actually replaced `b5c0ac94`. If `erp-fr
 - Thermal invoice print still uses the thermal path.
 - A second click while a file is preparing does not download twice.
 
+## EX22–EX35 Statement quick view
+
+Started on `cursor/account-statement-quick-view-9081`, based on PR #41. It reuses `loadPartyLedgerUnifiedMain` for a contact id. It does not add a ledger query or a second balance engine.
+
+| ID | Status | Result |
+| --- | --- | --- |
+| EX22 Audit and reuse | PARTIAL | Customer and supplier quick view calls `loadPartyLedgerUnifiedMain` with an opt-in branch. Omitting the branch still means all branches, which is what the full statement page does. Worker uses `getWorkerPartyGlJournalLedger`. GL, cash, bank, and wallet use `getAccountLedger`. Fixture parity covers two companies and two branches. Live rows were not compared. The read-only procedure is `docs/accounting/EXPORT_SHARE_READONLY_STAGING_VERIFICATION.md`. |
+| EX23 Central provider | COMPLETE | `StatementQuickViewProvider` is mounted in `App` inside `NavigationProvider`. The Playwright harness uses that same provider around the real Customers & Suppliers page. |
+| EX24 Customers & Suppliers click | COMPLETE | Playwright clicked the real page for Company A North (`Ayesha North` / `NORTH-CUSTOMER-SALE`), Company A South (`SOUTH-CUSTOMER-SALE`), and Company B (`COMPANY-B-ONLY`). Supplier rapid-switch settled on `NORTH-SUPPLIER-BILL`. |
+| EX25 Parent stays mounted | COMPLETE | After open and close, the report search still said `Ayesha` and `get_customers_suppliers_report` stayed at 1 request. Later branch and company changes raised it to 5, which is those refetches. See `docs/evidence/export-share/network-counts.json`. |
+| EX26 Dialog layout and focus | COMPLETE | The dialog is `max-w-[100vw]` and `h-[100dvh]`, the toolbar scrolls on its own, and the table scrolls inside `[data-statement-table-scroll]`. Widths 320, 375, 390, 430, 768, and 1280 stay inside the viewport (`viewports.json`). Tab stays in the dialog. Escape and browser Back close it and leave the report search in place. |
+| EX27 Canonical columns | COMPLETE | The dialog, CSV, XLSX, and rendered PDF show the loader values: opening 10, debit 100, credit 0, closing 110, row `NORTH-CUSTOMER-SALE`. Account and worker rows do not add a summary the loader did not return. |
+| EX28 Other financial screens | PARTIAL | Statement links are on Trial Balance, Balance Sheet, P&L, Roznamcha, Day Book, the receivables breakdown, the AR/AP/worker party list, contacts, and the cash/bank/wallet/GL account list, using the id already on the row. Playwright clicked cash, bank, wallet, GL, worker, receivable, and payable from those lists. Trial Balance, Balance Sheet, P&L, and Day Book were opened on non-empty fixtures and each row's account id was clicked. Closing did not add a Customers & Suppliers report request. Roznamcha shows `ROZNAMCHA-CASH-IN` and has no statement link because `get_unified_cash_bank_ledger` returns `account_code` and `account_name`, not `account_id` (`migrations/20260621150000_unified_ledger_phase_15_rpcs.sql`). See `financial-pages.json`. |
+| EX29 Detail stack | COMPLETE | Clicking `JE-1001` opened the read-only transaction dialog on the fixture journal. Closing that dialog left the statement open. |
+| EX30 Export from the dialog | COMPLETE | Excel, CSV, and PDF were saved from the fixture. CSV and XLSX contain `NORTH-CUSTOMER-SALE`. The PDF is a jsPDF image, so pdftotext reads no text layer; the rendered page shows the same title, row, and totals. Preview, print, WhatsApp, email, and share were clicked. Headless print was stubbed on the preview frame so the browser print dialog would not block the run. |
+| EX31 Scope and stale responses | COMPLETE | `npm run test:statement-hook` renders the hook in jsdom with `vi.mock` on `@/lib/supabase`. Deferred responses are dropped after close, branch change, company change, entity switch, and logout. Logout also drops the in-flight response. |
+| EX32 Match the full statement | COMPLETE | `partyLedgerLoaderParity.test.ts` calls `loadPartyLedgerUnifiedMain` the way the full statement page does (no branch) and the way the dialog does. On one fixture the rows and opening, debit, credit, and closing totals match. Passing branch North returns only `NORTH-SALE` and debit 100. |
+| EX33 Load on click and cache | PARTIAL | Fixture timings are in `docs/evidence/export-share/performance.json`. Trial Balance cold open was 874 ms including a 200 ms simulated ledger delay. The cached open was 38 ms. Refresh bypasses the cache. Close does not refetch the parent report. These are not production round trips. A production click-to-visible time was not measured. |
+| EX34 Tests | COMPLETE | Playwright passed: 1 expected, 0 unexpected (`playwright-results.json`). The hook test and the loader comparison passed. CI job `statement-browser` runs both. |
+| EX35 This appendix | COMPLETE | This section is the EX22–EX35 record. Rollback stays the PR #41 note: do not deploy; `b5c0ac94` remains production. |
+
 ## Acceptance
 
-The branch builds, the export tests pass, Excel downloads are OOXML, CSV is a separate text format, PDF download is a PDF, and share copy does not claim delivery. Production stays on `b5c0ac94` until the owner approves EX20.
+The branch builds. Export tests and the statement browser passed on fixtures. Excel downloads are OOXML, CSV is a separate text format, PDF download is a PDF, and share copy does not claim delivery. This is not production approval. EX20 is still blocked. Roznamcha still has no account id on the cash-bank RPC row. Production stays on `b5c0ac94`.

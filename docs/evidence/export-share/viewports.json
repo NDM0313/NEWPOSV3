@@ -1,0 +1,32 @@
+[
+  {
+    "width": 320,
+    "dialogWidth": 320,
+    "tableScrolls": true
+  },
+  {
+    "width": 375,
+    "dialogWidth": 375,
+    "tableScrolls": true
+  },
+  {
+    "width": 390,
+    "dialogWidth": 390,
+    "tableScrolls": true
+  },
+  {
+    "width": 430,
+    "dialogWidth": 430,
+    "tableScrolls": true
+  },
+  {
+    "width": 768,
+    "dialogWidth": 729.59375,
+    "tableScrolls": false
+  },
+  {
+    "width": 1280,
+    "dialogWidth": 1216,
+    "tableScrolls": false
+  }
+]
