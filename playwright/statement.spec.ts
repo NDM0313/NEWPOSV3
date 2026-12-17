@@ -158,6 +158,7 @@ async function installMock(page: Page) {
     const json = (body: unknown, status = 200) => route.fulfill({
       status,
       contentType: 'application/json',
+      headers: { 'cache-control': 'no-store' },
       body: JSON.stringify(body),
     });
     if (request.method() === 'OPTIONS') {
@@ -453,8 +454,13 @@ test('statement quick view on the real report page', async ({ page }) => {
 
   gate.flagsOn = false;
   const refresh = page.getByRole('dialog').getByRole('button', { name: 'Refresh' });
-  await refresh.evaluate((button) => button.scrollIntoView({ block: 'nearest', inline: 'center' }));
-  await refresh.click();
+  await refresh.evaluate((button) => {
+    const toolbar = button.closest('[data-statement-toolbar="true"]');
+    if (toolbar instanceof HTMLElement) {
+      toolbar.scrollLeft += button.getBoundingClientRect().left - toolbar.getBoundingClientRect().left;
+    }
+    button.click();
+  });
   await expect(page.getByRole('dialog')).toContainText('Legacy main loader retired');
   await page.screenshot({ path: path.join(shots, '15-error.png'), fullPage: true });
   gate.flagsOn = true;
