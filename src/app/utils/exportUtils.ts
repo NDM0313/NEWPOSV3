@@ -55,8 +55,16 @@ export function exportToExcel(data: ExportData, filename: string = 'report'): Pr
 
 export function exportToPDF(data: ExportData, filename: string = 'report'): Promise<void> {
   return runGuarded(`pdf:${filename}`, async () => {
-    const { buildTabularPdfBlob } = await import('@/app/export/tabularPdf');
-    const blob = await buildTabularPdfBlob(checked(data), filename);
+    const payload = checked(data);
+    let blob: Blob;
+    try {
+      const { buildTabularPdfBlob } = await import('@/app/export/tabularPdf');
+      blob = await buildTabularPdfBlob(payload, filename);
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'GLYPH_COVERAGE' || typeof document === 'undefined') throw err;
+      const { rasterTabularPdfBlob } = await import('@/app/export/rasterTabularPdf');
+      blob = await rasterTabularPdfBlob(payload, filename);
+    }
     if (blob.size < 5) throw new Error('PDF export was empty.');
     downloadBlob(blob, safeExportFilename(filename, 'pdf'));
   });

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCompanyBrand, type CompanyBrand } from '@/app/services/companyBrandService';
 import { printingSettingsService } from '@/app/services/printingSettingsService';
 import { documentShareService } from '@/app/services/documentShareService';
+import { assertExportScope } from '@/app/export/exportScope';
+import type { ExportScope } from '@/app/export/types';
 import type { DocumentType } from '@/app/services/pdfExportService';
 import {
   DEFAULT_REPORT_EXPORT,
@@ -50,6 +52,8 @@ export interface UseReportExportOptions {
   documentType?: DocumentType;
   /** Which Tier A report page — drives tabular print options. */
   reportKind?: ReportExportKind;
+  /** Fetch stamp plus the live company/branch selection. Required before preview, print, or share. */
+  datasetScope?: ExportScope;
 }
 
 /**
@@ -60,6 +64,7 @@ export function useReportExport({
   companyId,
   documentType = 'ledger',
   reportKind = 'ledger',
+  datasetScope,
 }: UseReportExportOptions) {
   const printRef = useRef<HTMLDivElement | null>(null);
   const [brand, setBrand] = useState<CompanyBrand | null>(null);
@@ -151,6 +156,7 @@ export function useReportExport({
   }, [companyId, refreshReportSettings]);
 
   const openPreview = useCallback(async () => {
+    assertExportScope(datasetScope);
     if (!companyId) return;
     setLoadingBrand(true);
     try {
@@ -161,7 +167,7 @@ export function useReportExport({
       setLoadingBrand(false);
     }
     setPreviewOpen(true);
-  }, [companyId, brand, refreshReportSettings]);
+  }, [companyId, brand, refreshReportSettings, datasetScope]);
 
   const closePreview = useCallback(() => setPreviewOpen(false), []);
 
@@ -181,9 +187,10 @@ export function useReportExport({
           reference: opts.reference,
           title: opts.period ? `${opts.title} (${opts.period})` : opts.title,
         });
+      assertExportScope(datasetScope);
       documentShareService.shareViaWhatsApp(text, opts.phone ?? undefined);
     },
-    [documentType],
+    [documentType, datasetScope],
   );
 
   const reportFontSize = reportExportSettings.reportFontSize ?? REPORT_DEFAULT_FONT_SIZE;

@@ -8,7 +8,7 @@ Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Pull request: h
 | --- | --- | --- |
 | EX01 Root cause | COMPLETE | `exportToExcel` wrote CSV bytes with MIME `text/csv` and a `.xlsx` name. Excel refused the file. |
 | EX02 XLSX engine | COMPLETE | OOXML workbook via JSZip. MIME `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. No formula elements. |
-| EX03 All Excel callers | COMPLETE | Every `exportToExcel` caller and the Customers & Suppliers writer now use that engine. The `xlsx@0.18.5` package is removed. |
+| EX03 All Excel callers | PARTIAL | The shared writer is real. Roznamcha, Day Book, sales, inventory valuation, sales profit, P&L, and remaining balance pass a fetch stamp. Other callers throw until they commit one. |
 | EX04 CSV engine | COMPLETE | Separate UTF-8 BOM CSV. Import-template downloads were not switched, so their headers stay stable. |
 | EX05 Numeric accuracy and spreadsheet safety | COMPLETE | Numbers, negatives, zero, and decimals are numeric cells. IDs, phones, and leading zeros stay text. Formula-like text is prefixed. |
 | EX06 PDF architecture audit | COMPLETE | Kept `pdfExportService` (preview, print, thermal, branded raster) and `jspdf-autotable` (tabular download). No third engine. |
@@ -18,15 +18,27 @@ Date: 2026-12-17. Branch: `cursor/unified-document-export-9081`. Pull request: h
 | EX10 Email sharing | COMPLETE | Same honest rule. `mailto:` cannot attach a file, and the UI says so. |
 | EX11 Native mobile sharing | PARTIAL | Capacitor and `navigator.share` cancel is handled. Mobile Roznamcha/Day Book can download a real `.xlsx`. Other mobile reports still share the existing PDF preview. Device share sheets were not run here. |
 | EX12 Cross-platform compatibility | PARTIAL | Headless OOXML, CSV, and PDF checks passed. Excel Win/Mac, Safari, Android, iPhone, PWA, and the native app are MANUAL QA REQUIRED. |
-| EX13 Unicode and language | PARTIAL | Urdu and Chinese round-trip in XLSX XML and CSV. Vector PDF uses the built-in Latin font, so those glyphs are not embedded there. Preview PDF is a raster of the browser fonts. |
-| EX14 Company and branch permissions | PARTIAL | Optional fail-closed scope check. Roznamcha, Day Book, Remaining Balance, and mobile Day Book pass the signed-in company. Other screens still export the rows already loaded for that session. No query or RLS change. |
+| EX13 Unicode and language | PARTIAL | Workbook and CSV keep Urdu and Chinese. Vector PDF refuses uncovered glyphs. Browser download falls back to the raster engine. pdftoppm was not run. |
+| EX14 Company and branch permissions | PARTIAL | Missing scope, a company switch, a branch switch, and a stale request id are rejected. All-branch stays valid only when the fetch was all-branch. Not every screen commits a stamp yet. |
 | EX15 Data and totals parity | PARTIAL | Roznamcha Excel uses the filtered rows plus opening, cash in, cash out, and closing from the same summary. Zero amounts are kept. Ledger math was not edited. Live tie-out against production data was not run. |
 | EX16 Security | PARTIAL | Removed the fake-XLSX XSS print HTML, formula injection on text cells, unsafe filename characters, and the vulnerable `xlsx` writer. Object URLs are revoked. No new public URL. Existing 1-hour storage signed URLs were not changed. |
 | EX17 Performance | COMPLETE | Measured in Node. 10,000 rows: 89 ms, 172,101 bytes. No row cap. |
-| EX18 Duplicate-click protection | COMPLETE | In-flight guard plus disabled buttons and a preparing state. |
+| EX18 Duplicate-click protection | PARTIAL | The in-flight guard and report toolbar busy state are tested. Several handlers still do not return the export promise, so their own success toast can run early. |
 | EX19 Automated tests | COMPLETE | `npm run test:export`: 15 passed, 0 failed. CI workflow `.github/workflows/export-engines.yml`. |
 | EX20 Staging and production deployment | BLOCKED | Awaiting the owner's separate approval. Nothing was deployed. |
 | EX21 Documentation and rollback | COMPLETE | This file. |
+
+## Review follow-up (same PR)
+
+Scope is fail closed. `assertExportScope` rejects a missing stamp, a company switch, a branch switch, a stale request id, and an all-branch snapshot exported after the selection narrows to one branch. All-branch stays valid when both the fetch and the current selection are all-branch. The stamp is created in the fetch that stored the rows (Roznamcha, Day Book, sales list, inventory valuation, sales profit, profit and loss, remaining balance). Screens that still build an export without that stamp throw `EXPORT_SCOPE_MISMATCH` instead of writing a file. EX03 and EX14 stay PARTIAL until every caller commits a stamp.
+
+XLSX text that looks like a formula is an inline string with the original characters. The apostrophe prefix is only used in CSV, where a cell has no type. openpyxl reads the sample workbook in CI.
+
+Vector PDF throws `GLYPH_COVERAGE` instead of writing missing glyphs. The browser then uses the existing html2canvas PDF path and an escaped HTML table. pdftoppm pixel checks of Urdu and Chinese were not run here, so EX13 stays PARTIAL.
+
+`deploy/ship-frontend.sh` lives at `deploy/ship-frontend.sh` and, when run, `cd`s to the repo root. It requires image `erp-frontend:ci` (override with `ERP_IMAGE`) and `.env.production`. If container `erp-frontend` exists it tags that image `erp-frontend:prev`, then runs `docker compose -f deploy/docker-compose.prod.yml --env-file .env.production up -d --no-build --force-recreate --no-deps erp`. It does not check out git and it does not SSH. `.github/workflows/deploy-vps.yml` sets `VPS_HOST` to `72.62.254.176`, and the ship step (manual dispatch only, confirmation `ship-reporting-frontend`) resets `/root/NEWPOSV3` to the chosen ref and runs `bash /root/NEWPOSV3/deploy/ship-frontend.sh`. Pull-request runs build the image and do not SSH. This repo's workflow does not mention `dinserver`. A 2026-11-08 toolkit note names Mini PC `dinserver` at `192.168.86.235`; that file does not say the live ERP frontend is served from there. Rollback is therefore: on the host that is actually running `erp-frontend`, `docker tag erp-frontend:prev erp-frontend:ci` and run `bash /root/NEWPOSV3/deploy/ship-frontend.sh` from a checkout of `b5c0ac94` only if that script path is the one on that host. Do not treat the GitHub runner as able to SSH.
+
+Company-logos storage (`migrations/20260601150000_company_logos_storage_bucket.sql`) is a private bucket whose SELECT policy allows any authenticated user, not a company check. That is a gap. This change does not alter RLS. Report share still does not mint public URLs. An `expires` query on an app host is not treated as authorization.
 
 ## EX01 Root cause
 

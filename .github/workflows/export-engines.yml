@@ -22,5 +22,7 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci --no-audit --no-fund
+      - name: Install independent spreadsheet reader
+        run: python3 -m pip install --user openpyxl
       - name: Export engine tests
         run: npm run test:export

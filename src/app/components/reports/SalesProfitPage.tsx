@@ -7,6 +7,7 @@ import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { accountingReportsService, SalesProfitResult } from '@/app/services/accountingReportsService';
 import { branchService } from '@/app/services/branchService';
 import { exportToExcel, ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import {
   Select,
   SelectContent,
@@ -58,6 +59,12 @@ export const SalesProfitPage: React.FC<{
       ? globalBranchId
       : undefined;
 
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: effectiveBranchId ?? null,
+    allBranches: effectiveBranchId == null,
+  });
+
   useEffect(() => {
     if (!companyId) return;
     branchService.getBranchesCached(companyId).then((list) => {
@@ -76,23 +83,28 @@ export const SalesProfitPage: React.FC<{
       if (!companyId) setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     accountingReportsService
       .getSalesProfit(companyId, startDate, endDate, effectiveBranchId, customerId)
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [companyId, startDate, endDate, effectiveBranchId, customerId]);
+      .then((result) => {
+        if (!ticket.isCurrent()) return;
+        setData(result);
+        ticket.commit();
+      })
+      .catch(() => { if (ticket.isCurrent()) setData(null); })
+      .finally(() => { if (ticket.isCurrent()) setLoading(false); });
+  }, [companyId, startDate, endDate, effectiveBranchId, customerId, dataset.beginFetch]);
 
   const branchLabel =
     effectiveBranchId != null
       ? branches.find((b) => b.id === effectiveBranchId)?.name || 'Branch scope'
       : 'All branches';
-  const exportPayload = useMemo(() => (data ? toExport(data, formatCurrency) : null), [data, formatCurrency]);
+  const exportPayload = useMemo(() => (data ? { ...toExport(data, formatCurrency), scope: dataset.scope } : null), [data, formatCurrency, dataset.scope]);
 
   const handleExportExcel = () => {
     if (!exportPayload) return;
-    exportToExcel(exportPayload, 'Sales_Profit');
+    return exportToExcel(exportPayload, 'Sales_Profit');
   };
   const handleWhatsApp = () => {
     if (!data) return;

@@ -123,6 +123,8 @@ export const SalesPage = () => {
   const { formatCurrency } = useFormatCurrency();
   const {
     sales,
+    datasetStamp,
+    datasetRequestId,
     deleteSale,
     updateSale,
     recordPayment,
@@ -2022,7 +2024,16 @@ export const SalesPage = () => {
             const data: ExportData = {
               headers: ['Invoice #', 'Date', 'Customer', 'Contact', 'Location', 'Items', 'Subtotal', 'Total', 'Paid', 'Due', 'Payment Status', 'Payment Method'],
               rows: sortedSales.map(s => [s.invoiceNo, s.date, s.customerName, s.contactNumber || '', s.location || '', s.itemsCount, s.subtotal, getSaleBillableAmount(s), s.paid, s.due, s.paymentStatus, s.paymentMethod || '']),
-              title: 'Sales'
+              title: 'Sales',
+              scope: datasetStamp && datasetRequestId ? {
+                stamp: datasetStamp,
+                live: {
+                  companyId,
+                  branchId: !branchId || branchId === 'all' ? null : branchId,
+                  allBranches: !branchId || branchId === 'all',
+                  currentRequestId: datasetRequestId,
+                },
+              } : undefined,
             };
             void exportToCSV(data, 'sales').then(() => toast.success('Sales CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
@@ -2030,7 +2041,16 @@ export const SalesPage = () => {
             const data: ExportData = {
               headers: ['Invoice #', 'Date', 'Customer', 'Contact', 'Location', 'Items', 'Subtotal', 'Total', 'Paid', 'Due', 'Payment Status', 'Payment Method'],
               rows: sortedSales.map(s => [s.invoiceNo, s.date, s.customerName, s.contactNumber || '', s.location || '', s.itemsCount, s.subtotal, getSaleBillableAmount(s), s.paid, s.due, s.paymentStatus, s.paymentMethod || '']),
-              title: 'Sales'
+              title: 'Sales',
+              scope: datasetStamp && datasetRequestId ? {
+                stamp: datasetStamp,
+                live: {
+                  companyId,
+                  branchId: !branchId || branchId === 'all' ? null : branchId,
+                  allBranches: !branchId || branchId === 'all',
+                  currentRequestId: datasetRequestId,
+                },
+              } : undefined,
             };
             void exportToExcel(data, 'sales').then(() => toast.success('Sales Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
@@ -2040,6 +2060,15 @@ export const SalesPage = () => {
               rows: sortedSales.map(s => [s.invoiceNo, s.date, s.customerName, s.contactNumber || '', s.location || '', s.itemsCount, s.subtotal, getSaleBillableAmount(s), s.paid, s.due, s.paymentStatus, s.paymentMethod || '']),
               title: 'Sales',
               orientation: 'landscape',
+              scope: datasetStamp && datasetRequestId ? {
+                stamp: datasetStamp,
+                live: {
+                  companyId,
+                  branchId: !branchId || branchId === 'all' ? null : branchId,
+                  allBranches: !branchId || branchId === 'all',
+                  currentRequestId: datasetRequestId,
+                },
+              } : undefined,
             };
             void exportToPDF(data, 'sales').then(() => toast.success('Sales PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           }

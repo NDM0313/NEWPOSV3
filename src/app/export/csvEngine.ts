@@ -34,7 +34,7 @@ export function buildCsvString(data: ExportData, options: CsvBuildOptions = {}):
         cells.push(csvField(header));
         continue;
       }
-      const classified = classifyCell(values[i], header, hint);
+      const classified = classifyCell(values[i], header, hint, true);
       if (!formulaGuard && classified.guarded && classified.text.startsWith("'")) {
         cells.push(csvField(classified.text.slice(1)));
         continue;

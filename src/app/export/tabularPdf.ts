@@ -1,5 +1,23 @@
 import type { ExportData } from './types';
 
+export class GlyphCoverageError extends Error {
+  readonly code = 'GLYPH_COVERAGE';
+  readonly sample: string;
+  constructor(sample: string) {
+    super('This PDF font cannot draw every character. A vector file was not written with missing glyphs.');
+    this.name = 'GlyphCoverageError';
+    this.sample = sample;
+  }
+}
+
+export function findUncoveredGlyph(text: string): string | null {
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code > 255) return ch;
+  }
+  return null;
+}
+
 function pdfSafe(value: unknown): string {
   return String(value ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 }
@@ -17,6 +35,9 @@ export async function buildTabularPdfBytes(data: ExportData, filenameBase = 'rep
   const cols = Math.max(data.headers.length, 1);
   const orientation = data.orientation ?? (cols > 6 ? 'landscape' : 'portrait');
   const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
+  const joined = [data.title, data.subtitle, ...data.headers, ...data.rows.flat()].map((v) => String(v ?? '')).join('\n');
+  const missing = findUncoveredGlyph(joined);
+  if (missing) throw new GlyphCoverageError(missing);
   const title = pdfSafe(data.title || filenameBase);
   doc.setFontSize(14);
   doc.setTextColor(15, 23, 42);

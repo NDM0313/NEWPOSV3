@@ -1,17 +1,23 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import JSZip from 'jszip';
-import { classifyCell } from './cellClassify';
+import { classifyCell, numberToXml, parseIsoDate, parseLooseNumber } from './cellClassify';
 import { buildCsvString } from './csvEngine';
 import { resetExportGuards, runGuarded } from './exportGuard';
 import { escapeHtml } from './htmlEscape';
+import { buildUnicodeTableHtml } from './rasterTabularPdf';
 import { planTablePages } from './pageSlices';
 import { safeExportFilename } from './filename';
 import { evaluateAuthorizedLink, isShareCancel, planFileShare } from './sharePlan';
-import { assertExportScope } from './exportScope';
-import { ExportInProgressError, ExportScopeError } from './types';
+import { assertExportScope, sealDataset } from './exportScope';
+import { ExportInProgressError, ExportLimitError, ExportScopeError } from './types';
+import { GlyphCoverageError } from './tabularPdf';
 import { buildTabularPdfBytes } from './tabularPdf';
 import { buildXlsxBlob, buildXlsxBytes } from './xlsxEngine';
 
@@ -79,7 +85,8 @@ test('xlsx keeps numbers, dates, leading zeros, and blocks formulas', async () =
   assert.match(xml, /<v>0<\/v>/);
   assert.match(xml, /t="inlineStr"/);
   assert.match(xml, /03001234567/);
-  assert.match(xml, /'=1\+1|&#39;=1\+1|'=1\+1/);
+  assert.match(xml, />=1\+1</);
+  assert.equal(xml.includes("'=1+1"), false);
   assert.match(xml, /&lt;script&gt;/);
   assert.match(xml, /روزنامچہ/);
   assert.match(xml, /日记/);
@@ -136,28 +143,60 @@ test('empty, one-row, and negative balances stay valid', async () => {
 });
 
 test('company and branch scope fails closed', () => {
-  assert.doesNotThrow(() => assertExportScope(undefined));
-  assert.throws(
-    () => assertExportScope({ activeCompanyId: 'a', datasetCompanyId: 'b' }),
-    ExportScopeError,
-  );
-  assert.throws(
-    () => assertExportScope({
-      activeCompanyId: 'a',
-      datasetCompanyId: 'a',
-      branchRestricted: true,
-      activeBranchId: 'hq',
-      datasetBranchId: 'shop',
-    }),
-    ExportScopeError,
-  );
+  assert.throws(() => assertExportScope(undefined), ExportScopeError);
+  const stamp = sealDataset({ companyId: 'co-a', branchId: 'br-a', allBranches: false, requestId: 'r1' });
+  const live = { companyId: 'co-a', branchId: 'br-a', allBranches: false, currentRequestId: 'r1' };
+  assert.doesNotThrow(() => assertExportScope({ stamp, live }));
+  assert.throws(() => assertExportScope({ stamp, live: { ...live, companyId: 'co-b' } }), (err: unknown) => err instanceof ExportScopeError);
+  assert.throws(() => assertExportScope({ stamp, live: { ...live, currentRequestId: 'r2' } }), ExportScopeError);
+  assert.throws(() => assertExportScope({ stamp, live: { ...live, branchId: 'br-b' } }), ExportScopeError);
+  const all = sealDataset({ companyId: 'co-a', branchId: null, allBranches: true, requestId: 'r9' });
   assert.doesNotThrow(() => assertExportScope({
-    activeCompanyId: 'a',
-    datasetCompanyId: 'a',
-    branchRestricted: true,
-    activeBranchId: 'hq',
-    datasetBranchId: 'hq',
+    stamp: all,
+    live: { companyId: 'co-a', branchId: null, allBranches: true, currentRequestId: 'r9' },
   }));
+  assert.throws(() => assertExportScope({
+    stamp: all,
+    live: { companyId: 'co-a', branchId: 'br-a', allBranches: false, currentRequestId: 'r9' },
+  }), ExportScopeError);
+});
+
+test('dates, ids, and tiny numbers are not silently rewritten', () => {
+  assert.equal(parseIsoDate('2026-02-31'), null);
+  assert.equal(parseLooseNumber('00123'), null);
+  assert.equal(parseLooseNumber('12345678901234567890'), null);
+  const tiny = numberToXml(1e-7);
+  assert.equal(/e/i.test(tiny), false);
+  assert.match(tiny, /^0\.0000001/);
+  const date = classifyCell('2026-12-17T14:30:00', 'Date & Time', { date: true }, false);
+  assert.equal(date.kind, 'date');
+  assert.equal(date.format, 'datetime');
+  const label = classifyCell('Opening', 'Date & Time', { date: true }, false);
+  assert.equal(label.kind, 'text');
+  assert.equal(label.text, 'Opening');
+});
+
+test('sheet limits refuse instead of truncating', async () => {
+  await assert.rejects(
+    () => buildXlsxBytes({ headers: ['A'], rows: Array.from({ length: 1_048_576 }, () => ['x']) }),
+    ExportLimitError,
+  );
+});
+
+test('vector PDF refuses characters the font cannot draw', async () => {
+  await assert.rejects(
+    () => buildTabularPdfBytes({ headers: ['Note'], rows: [['روزنامچہ 日记']] }),
+    GlyphCoverageError,
+  );
+  const html = buildUnicodeTableHtml({
+    title: 'روزنامچہ',
+    headers: ['Note'],
+    rows: [['日记 <script>']],
+  });
+  assert.match(html, /روزنامچہ/);
+  assert.match(html, /日记/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.match(html, /dir="rtl"/);
 });
 
 test('duplicate export clicks are rejected', async () => {
@@ -250,13 +289,31 @@ test('pdf download is a real multi-page PDF', async () => {
   assert.ok(pages.length >= 2, `expected multiple pages, got ${pages.length}`);
 });
 
-test('pdf accepts Urdu and Chinese without throwing', async () => {
-  const bytes = await buildTabularPdfBytes({
-    title: 'روزنامچہ 日记',
-    headers: ['تفصیل', '金额'],
-    rows: [['ادائیگی', 12.5]],
+test('openpyxl reads numeric, text, and date cells independently', async () => {
+  const bytes = await buildXlsxBytes({
+    headers: ['Phone', 'Amount', 'When'],
+    columns: [{ text: true }, { number: true, decimals: 2 }, { date: true }],
+    rows: [
+      ['03001234567', -12.5, '2026-12-17T14:30:00'],
+      ['=1+1', 0.0000001, 'Opening'],
+      ['12345678901234567890', 1, '2026-02-31'],
+    ],
   });
-  assert.equal(Buffer.from(bytes).subarray(0, 5).toString(), '%PDF-');
+  const dir = mkdtempSync(join(tmpdir(), 'xlsx-'));
+  const file = join(dir, 'book.xlsx');
+  writeFileSync(file, bytes);
+  const py = spawnSync('python3', ['tests/export/openpyxl_read.py', file], { encoding: 'utf8' });
+  assert.equal(py.status, 0, py.stderr || py.stdout);
+  assert.match(py.stdout, /openpyxl-ok/);
+});
+
+test('mobile export engines match the web source files', () => {
+  const names = ['types.ts', 'cellClassify.ts', 'csvEngine.ts', 'xlsxEngine.ts', 'htmlEscape.ts', 'exportScope.ts', 'filename.ts', 'downloadBlob.ts', 'sharePlan.ts'];
+  for (const name of names) {
+    const web = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
+    const mobile = readFileSync(new URL(`../../../erp-mobile-app/src/export/${name}`, import.meta.url), 'utf8');
+    assert.equal(mobile, web, name);
+  }
 });
 
 test('scale 0, 1, 500, 1000 and 10000 rows', async () => {

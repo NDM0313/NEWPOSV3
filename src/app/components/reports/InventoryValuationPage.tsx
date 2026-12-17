@@ -6,25 +6,29 @@ import { useSupabase } from '@/app/context/SupabaseContext';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { accountingReportsService, InventoryValuationResult } from '@/app/services/accountingReportsService';
 import { exportToExcel, ExportData } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { Button } from '@/app/components/ui/button';
 import { toast } from 'sonner';
 import { formatQty } from '@/app/utils/quantity';
 
-const toExport = (r: InventoryValuationResult, formatCurrency: (n: number) => string): ExportData => ({
+const toExport = (r: InventoryValuationResult): ExportData => ({
   title: `Inventory Valuation as at ${r.asOfDate}`,
   headers: ['Product', 'SKU', 'Category', 'Unit', 'Quantity', 'Unit Cost', 'Total Value'],
+  columns: [
+    { text: true }, { text: true }, { text: true }, { text: true },
+    { number: true }, { number: true }, { number: true },
+  ],
   rows: [
     ...r.rows.map((row) => [
       row.product_name,
       row.sku,
       row.category,
       row.unit,
-      formatQty(row.quantity),
-      formatCurrency(row.unit_cost),
-      formatCurrency(row.total_value),
+      row.quantity,
+      row.unit_cost,
+      row.total_value,
     ]),
-    [],
-    ['Total Value', '', '', '', '', '', formatCurrency(r.totalValue)],
+    ['Total Value', '', '', '', '', '', r.totalValue],
   ],
 });
 
@@ -34,6 +38,11 @@ export const InventoryValuationPage: React.FC<{
 }> = ({ asOfDate, branchId }) => {
   const { companyId } = useSupabase();
   const { formatCurrency } = useFormatCurrency();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId || branchId === 'all',
+  });
   const [data, setData] = useState<InventoryValuationResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -44,11 +53,16 @@ export const InventoryValuationPage: React.FC<{
       setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setFetchError(null);
     accountingReportsService
       .getInventoryValuation(companyId, asOfDate, branchId)
-      .then(setData)
+      .then((result) => {
+        if (!ticket.isCurrent()) return;
+        setData(result);
+        ticket.commit();
+      })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : 'Failed to load inventory valuation';
         setFetchError(msg);
@@ -56,14 +70,14 @@ export const InventoryValuationPage: React.FC<{
         setData(null);
       })
       .finally(() => setLoading(false));
-  }, [companyId, asOfDate, branchId, fetchRetryKey]);
+  }, [companyId, asOfDate, branchId, fetchRetryKey, dataset.beginFetch]);
 
   const branchLabel = branchId && branchId !== 'all' ? 'Branch scope' : 'All branches';
-  const exportPayload = useMemo(() => (data ? toExport(data, formatCurrency) : null), [data, formatCurrency]);
+  const exportPayload = useMemo(() => (data ? { ...toExport(data), scope: dataset.scope } : null), [data, dataset.scope]);
 
   const handleExportExcel = () => {
     if (!exportPayload) return;
-    exportToExcel(exportPayload, 'Inventory_Valuation');
+    return exportToExcel(exportPayload, 'Inventory_Valuation');
   };
   const handleWhatsApp = () => {
     if (!data) return;

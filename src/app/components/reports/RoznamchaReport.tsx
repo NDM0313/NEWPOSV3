@@ -10,6 +10,7 @@ import { useSupabase } from '@/app/context/SupabaseContext';
 import { ReportActions } from './ReportActions';
 import { PdfPreviewModal, type PdfPreviewOrientation } from '@/app/components/shared/PdfPreviewModal';
 import { useReportExport } from './shared/useReportExport';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { CashBookReportPreview } from './shared/CashBookReportPreview';
 import {
   buildRoznamchaPrintRows,
@@ -235,7 +236,17 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
     dismissPendingConfirm,
     confirmPendingJournalAction,
   } = useJournalTransactionActionHandlers();
-  const reportExport = useReportExport({ companyId, documentType: 'ledger', reportKind: 'roznamcha' });
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: contextBranchId,
+    allBranches: contextBranchId === 'all' || !contextBranchId,
+  });
+  const reportExport = useReportExport({
+    companyId,
+    documentType: 'ledger',
+    reportKind: 'roznamcha',
+    datasetScope: dataset.scope,
+  });
   const { formatCurrency } = useFormatCurrency();
   const [printOrientation, setPrintOrientation] = useState<PdfPreviewOrientation>('landscape');
   const { formatDate, formatDateTime } = useFormatDate();
@@ -758,6 +769,7 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
   const paymentAccountFilterActive = paymentAccountFilterIds(paymentLedgerFilter).length > 0;
 
   const load = useCallback(async () => {
+    const ticket = dataset.beginFetch();
     if (!companyId || !dateFrom || !dateTo) {
       setData(null);
       setLoading(false);
@@ -786,9 +798,10 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
         basis: previewBasis,
         parityCompare: unifiedPreviewEnabled,
       });
-      if (gen !== loadGenRef.current) return;
+      if (gen !== loadGenRef.current || !ticket.isCurrent()) return;
       setMainUnifiedRows(unified.unifiedRows);
       setData(unified);
+      ticket.commit();
     } catch (err) {
       if (gen !== loadGenRef.current) return;
       console.error('[RoznamchaReport] load failed:', err);
@@ -809,6 +822,7 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
     previewBasis,
     reloadEpoch,
     unifiedPreviewEnabled,
+    dataset.beginFetch,
   ]);
 
   useEffect(() => {
@@ -864,17 +878,9 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
     subtitle: `Branch: ${selectedBranchLabel}. Payments and rental payments only. Same rows and totals as this screen.`,
     sheetName: 'Roznamcha',
     orientation: 'landscape' as const,
-    scope: companyId
-      ? {
-          activeCompanyId: companyId,
-          datasetCompanyId: companyId,
-          activeBranchId: effectiveBranchId,
-          datasetBranchId: effectiveBranchId,
-          branchRestricted: Boolean(effectiveBranchId),
-        }
-      : undefined,
+    scope: dataset.scope,
     columns: [
-      { text: true, width: 22 },
+      { date: true, width: 22 },
       { text: true, width: 28 },
       { text: true, width: 42 },
       { text: true, width: 28 },
@@ -890,8 +896,9 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
             const meta = [r.referenceDisplay, r.partyLine, r.createdBy ? `by ${r.createdBy}` : ''].filter(Boolean).join(' • ');
             const jeSub = roznamchaJournalSubtitle(r);
             const refCol = jeSub ? `${roznamchaRefDisplay(r)}\n${jeSub}` : roznamchaRefDisplay(r);
+            const clock = r.time && r.time.length >= 5 ? (r.time.length === 5 ? `${r.time}:00` : r.time.slice(0, 8)) : '00:00:00';
             return [
-            rowDateTime(r),
+            r.date ? `${r.date.slice(0, 10)}T${clock}` : (r.time || ''),
             refCol,
             meta ? `${roznamchaDetailsForDisplay(r)}\n${meta}` : roznamchaDetailsForDisplay(r),
             (r.accountName ?? r.accountLabel) || '—',

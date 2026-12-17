@@ -10,6 +10,7 @@ import { Input } from '@/app/components/ui/input';
 import { useSupabase } from '@/app/context/SupabaseContext';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { exportToPDF, exportToExcel, exportToCSV } from '@/app/utils/exportUtils';
+import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import { ReportActions } from './ReportActions';
 import {
   loadRemainingBalanceReport,
@@ -23,6 +24,11 @@ type Props = {
 export function RemainingBalanceReport({ branchId }: Props) {
   const { companyId } = useSupabase();
   const { formatCurrency } = useFormatCurrency();
+  const dataset = useDatasetSeal({
+    companyId,
+    branchId: branchId ?? null,
+    allBranches: !branchId,
+  });
   const printRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +43,7 @@ export function RemainingBalanceReport({ branchId }: Props) {
       setLoading(true);
       return;
     }
+    const ticket = dataset.beginFetch();
     setLoading(true);
     setError(null);
     try {
@@ -46,12 +53,14 @@ export function RemainingBalanceReport({ branchId }: Props) {
         typeFilter,
         hideZero,
       });
+      if (!ticket.isCurrent()) return;
       setRows(res.rows);
       setError(res.error);
+      ticket.commit();
     } finally {
       setLoading(false);
     }
-  }, [companyId, branchId, search, typeFilter, hideZero]);
+  }, [companyId, branchId, search, typeFilter, hideZero, dataset.beginFetch]);
 
   useEffect(() => {
     void load();
@@ -77,9 +86,7 @@ export function RemainingBalanceReport({ branchId }: Props) {
         r.payableDue,
         r.netFollowUp,
       ]),
-      scope: companyId
-        ? { activeCompanyId: companyId, datasetCompanyId: companyId }
-        : undefined,
+      scope: dataset.scope,
     }),
     [rows, companyId]
   );

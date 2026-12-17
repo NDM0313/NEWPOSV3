@@ -1,5 +1,9 @@
 import JSZip from 'jszip';
 import { classifyCell, numberToXml, type ClassifiedCell } from './cellClassify';
+import { ExportLimitError } from './types';
+
+const MAX_DATA_ROWS = 1_048_575;
+const MAX_CELL_CHARS = 32_767;
 import { safeSheetName } from './filename';
 import { xmlText } from './htmlEscape';
 import type { ExportData } from './types';
@@ -99,6 +103,9 @@ function stylesXml(): string {
 }
 
 function worksheetXml(data: ExportData): string {
+  if (data.rows.length > MAX_DATA_ROWS) {
+    throw new ExportLimitError(`Export has ${data.rows.length} rows. Excel allows ${MAX_DATA_ROWS} data rows.`);
+  }
   const widths = columnWidths(data);
   const cols = widths
     .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
@@ -108,7 +115,10 @@ function worksheetXml(data: ExportData): string {
   data.rows.forEach((row, rIndex) => {
     const r = rIndex + 2;
     const cells = data.headers.map((_, c) => {
-      const classified = classifyCell(row[c], data.headers[c], data.columns?.[c]);
+      const classified = classifyCell(row[c], data.headers[c], data.columns?.[c], false);
+      if (classified.text.length > MAX_CELL_CHARS) {
+        throw new ExportLimitError(`Cell ${colName(c)}${r} has ${classified.text.length} characters. Excel allows ${MAX_CELL_CHARS}.`);
+      }
       return cellXml(`${colName(c)}${r}`, classified);
     }).join('');
     body.push(`<row r="${r}">${cells}</row>`);
