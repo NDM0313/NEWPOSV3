@@ -27,6 +27,11 @@ export async function loadPartyLedgerUnifiedMain(params: {
   showReversals: boolean;
   partyName: string;
   basis?: UnifiedLedgerBasis;
+  /**
+   * Omit for the established all-branch preview.
+   * Quick view passes the selected branch so the RPC scope matches the label.
+   */
+  branchScope?: string | null;
 }): Promise<PartyLedgerUnifiedMainResult> {
   if (await isUnifiedLedgerKillSwitchActive(params.companyId)) {
     throw new Error('Unified main loader blocked — kill switch active.');
@@ -40,6 +45,9 @@ export async function loadPartyLedgerUnifiedMain(params: {
     dateTo: params.dateTo,
     mode: params.mode,
     showReversals: params.showReversals,
+    ...(Object.prototype.hasOwnProperty.call(params, 'branchScope')
+      ? { branchScope: params.branchScope }
+      : {}),
   });
 
   const unified = await getUnifiedPartyLedger({

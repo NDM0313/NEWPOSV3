@@ -4,6 +4,7 @@ import {
   buildPartyLedgerPreviewRpcScope,
   defaultUnifiedBasisForPartyLedger,
   normalizePartyLedgerPreviewBranch,
+  partyLedgerBranchForCall,
   partyLedgerPreviewBranchScope,
 } from './partyLedgerUnifiedPreviewScope';
 
@@ -36,4 +37,30 @@ test('buildPartyLedgerPreviewRpcScope passes contact and dates', () => {
   assert.equal(scope.dateFrom, '2026-01-01');
   assert.equal(scope.branchId, null);
   assert.equal(scope.basis, 'effective_party');
+});
+
+test('an omitted branch stays all-branch and an explicit branch is opt-in', () => {
+  assert.equal(partyLedgerBranchForCall(undefined), null);
+  assert.equal(partyLedgerBranchForCall(null), null);
+  assert.equal(partyLedgerBranchForCall('all'), null);
+  assert.equal(partyLedgerBranchForCall('br-a'), 'br-a');
+  const opted = buildPartyLedgerPreviewRpcScope({
+    contactId: 'c-1',
+    partyType: 'supplier',
+    dateFrom: '2026-01-01',
+    dateTo: '2026-01-31',
+    mode: 'effective',
+    showReversals: false,
+    branchScope: 'br-b',
+  });
+  assert.equal(opted.branchId, 'br-b');
+  const untouched = buildPartyLedgerPreviewRpcScope({
+    contactId: 'c-1',
+    partyType: 'supplier',
+    dateFrom: '2026-01-01',
+    dateTo: '2026-01-31',
+    mode: 'effective',
+    showReversals: false,
+  });
+  assert.equal(untouched.branchId, null);
 });

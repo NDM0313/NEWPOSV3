@@ -1,105 +1,305 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadPartyLedgerUnifiedMain } from '@/app/services/partyLedgerUnifiedMainService';
-import type { EffectiveLedgerResult } from '@/app/services/effectivePartyLedgerService';
+import { loadPartyLedgerUnifiedMain, type PartyLedgerUnifiedMainResult } from '@/app/services/partyLedgerUnifiedMainService';
+import type { EffectiveLedgerSummary } from '@/app/services/effectivePartyLedgerService';
+import { accountingService, type AccountLedgerEntry } from '@/app/services/accountingService';
+import {
+  assertUnifiedMainLoaderSource,
+} from '@/app/lib/r8R2LegacyMainRetired';
+import {
+  effectivePartyLedgerMainLoaderSource,
+  resolvePartyLedgerMainLoaderSource,
+} from '@/app/lib/resolvePartyLedgerMainLoaderSource';
 import { useDatasetSeal } from '@/app/export/useDatasetSeal';
 import type { ExportScope } from '@/app/export/types';
 import {
   acceptStatementResponse,
-  openQuickView,
+  clearStatementCache,
+  emptySession,
+  readStatementCache,
   resetQuickViewForCompany,
+  resolveStatementScope,
+  rowsMatchRequestedBranch,
   statementCacheKey,
+  writeStatementCache,
   type QuickViewSession,
+  type StatementCacheEntry,
+  type StatementKind,
+  type StatementResponseClaim,
+  type StatementScope,
   type StatementTarget,
 } from './statementQuickViewState';
 
-const cache = new Map<string, EffectiveLedgerResult>();
+export interface QuickViewRow {
+  id: string;
+  date: string;
+  referenceNo: string;
+  typeLabel: string;
+  description: string;
+  debit: number;
+  credit: number;
+  runningBalance: number;
+  branchId: string | null;
+  detail: { referenceNumber: string; journalEntryIdHint?: string } | null;
+}
+
+export interface QuickViewSnapshot {
+  rows: QuickViewRow[];
+  summary: Pick<EffectiveLedgerSummary, 'openingBalance' | 'totalDebit' | 'totalCredit' | 'closingBalance'> | null;
+  scope: StatementScope;
+  loaderName: string;
+}
+
+const cache = new Map<string, StatementCacheEntry<QuickViewSnapshot>>();
+
+function detailFromEntry(entry: { journal_entry_id?: string | null; payment_id?: string | null }): QuickViewRow['detail'] {
+  if (entry.journal_entry_id) {
+    return { referenceNumber: entry.journal_entry_id, journalEntryIdHint: entry.journal_entry_id };
+  }
+  if (entry.payment_id) return { referenceNumber: entry.payment_id };
+  return null;
+}
+
+function fromParty(loaded: PartyLedgerUnifiedMainResult, scope: StatementScope): QuickViewSnapshot {
+  return {
+    scope,
+    loaderName: 'loadPartyLedgerUnifiedMain',
+    summary: {
+      openingBalance: loaded.summary.openingBalance,
+      totalDebit: loaded.summary.totalDebit,
+      totalCredit: loaded.summary.totalCredit,
+      closingBalance: loaded.summary.closingBalance,
+    },
+    rows: loaded.rows.map((row, index) => ({
+      id: row.id,
+      date: row.date,
+      referenceNo: row.referenceNo,
+      typeLabel: row.typeLabel,
+      description: row.description,
+      debit: row.debit,
+      credit: row.credit,
+      runningBalance: row.runningBalance,
+      branchId: loaded.unifiedRows[index]?.branchId ?? null,
+      detail: row.mutations.map((step) => step.journalEntryId).reverse().find(Boolean)
+        ? {
+            referenceNumber: [...row.mutations].reverse().find((step) => step.journalEntryId)!.journalEntryId!,
+            journalEntryIdHint: [...row.mutations].reverse().find((step) => step.journalEntryId)!.journalEntryId!,
+          }
+        : row.paymentId
+          ? { referenceNumber: row.paymentId }
+          : row.sourceDocumentId
+            ? { referenceNumber: row.sourceDocumentId }
+            : null,
+    })),
+  };
+}
+
+function fromAccountEntries(entries: AccountLedgerEntry[], scope: StatementScope, loaderName: string): QuickViewSnapshot {
+  return {
+    scope,
+    loaderName,
+    summary: null,
+    rows: entries.map((entry) => ({
+      id: entry.journal_entry_id || entry.reference_number,
+      date: entry.date,
+      referenceNo: entry.reference_number || entry.entry_no || '',
+      typeLabel: entry.source_module || '',
+      description: entry.description || '',
+      debit: entry.debit,
+      credit: entry.credit,
+      runningBalance: entry.running_balance,
+      branchId: entry.branch_id ?? null,
+      detail: detailFromEntry(entry),
+    })),
+  };
+}
 
 export function useStatementQuickView(input: {
   companyId: string | null;
   branchId?: string | null;
+  branchLabel?: string | null;
   dateFrom: string;
   dateTo: string;
+  userId?: string | null;
+  loadParty?: (params: Parameters<typeof loadPartyLedgerUnifiedMain>[0]) => Promise<PartyLedgerUnifiedMainResult>;
+  resolveFlags?: typeof resolvePartyLedgerMainLoaderSource;
+  now?: () => number;
 }) {
-  const [session, setSession] = useState<QuickViewSession>({ open: false, target: null, requestId: null, companyId: null });
+  const [session, setSession] = useState<QuickViewSession>(emptySession());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<EffectiveLedgerResult | null>(null);
+  const [snapshot, setSnapshot] = useState<QuickViewSnapshot | null>(null);
   const seq = useRef(0);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const scopeChoice = resolveStatementScope(input.branchId, input.branchLabel);
   const dataset = useDatasetSeal({
     companyId: input.companyId,
-    branchId: input.branchId ?? null,
-    allBranches: !input.branchId,
+    branchId: scopeChoice.branchId,
+    allBranches: scopeChoice.allBranches,
   });
+  const now = input.now ?? (() => Date.now());
+
+  const invalidate = useCallback((companyId: string | null) => {
+    clearStatementCache(cache);
+    setSnapshot(null);
+    setError(null);
+    setSession((current) => {
+      const next = resetQuickViewForCompany(current, companyId);
+      sessionRef.current = next;
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
-    setSession((current) => resetQuickViewForCompany(current, input.companyId));
-    setResult(null);
-    setError(null);
-  }, [input.companyId]);
+    invalidate(input.companyId);
+  }, [input.companyId, input.userId, invalidate]);
 
-  const load = useCallback(async (target: StatementTarget) => {
+  useEffect(() => {
+    seq.current += 1;
+    setSnapshot(null);
+    setError(null);
+    setSession((current) => {
+      const next = { ...current, open: false, requestId: null, generation: current.generation + 1 };
+      sessionRef.current = next;
+      return next;
+    });
+  }, [input.branchId, input.dateFrom, input.dateTo]);
+
+  const load = useCallback(async (target: StatementTarget, force: boolean) => {
     if (!input.companyId) return;
     const requestId = `stmt-${++seq.current}`;
+    const generation = sessionRef.current.generation;
     const ticket = dataset.beginFetch();
-    setSession({ open: true, target, requestId, companyId: input.companyId });
+    const next: QuickViewSession = {
+      open: true,
+      target,
+      requestId,
+      companyId: input.companyId,
+      branchId: scopeChoice.branchId,
+      dateFrom: input.dateFrom,
+      dateTo: input.dateTo,
+      userId: input.userId ?? null,
+      generation,
+    };
+    sessionRef.current = next;
+    setSession(next);
     setError(null);
     const key = statementCacheKey({
       companyId: input.companyId,
-      branchId: input.branchId ?? null,
+      userId: input.userId ?? null,
+      branchId: scopeChoice.branchId,
       entityId: target.entityId,
       role: target.role,
       dateFrom: input.dateFrom,
       dateTo: input.dateTo,
       basis: 'effective',
     });
-    const cached = cache.get(key);
-    if (cached) {
-      setResult(cached);
-      setLoading(false);
-      ticket.commit();
-      return;
+    if (!force) {
+      const cached = readStatementCache(cache, key, now(), input.companyId, input.userId ?? null);
+      if (cached && ticket.isCurrent()) {
+        const check = rowsMatchRequestedBranch(cached.rows, scopeChoice);
+        if (check.ok) {
+          setSnapshot(cached);
+          setLoading(false);
+          ticket.commit();
+          return;
+        }
+      }
     }
     setLoading(true);
-    setResult(null);
+    setSnapshot(null);
+    const claim: StatementResponseClaim = {
+      requestId,
+      companyId: input.companyId,
+      branchId: scopeChoice.branchId,
+      dateFrom: input.dateFrom,
+      dateTo: input.dateTo,
+      entityId: target.entityId,
+      userId: input.userId ?? null,
+      generation,
+    };
+    const stillCurrent = () => acceptStatementResponse(sessionRef.current, claim) && ticket.isCurrent();
     try {
-      const loaded = await loadPartyLedgerUnifiedMain({
-        companyId: input.companyId,
-        contactId: target.entityId,
-        partyType: target.role,
-        dateFrom: input.dateFrom,
-        dateTo: input.dateTo,
-        mode: 'effective',
-        showReversals: false,
-        partyName: target.label,
-      });
-      if (!acceptStatementResponse({ open: true, target, requestId, companyId: input.companyId }, requestId, input.companyId)) return;
-      if (seq.current !== Number(requestId.replace('stmt-', ''))) return;
-      cache.set(key, loaded);
-      if (cache.size > 20) {
-        const oldest = cache.keys().next().value;
-        if (oldest) cache.delete(oldest);
+      let built: QuickViewSnapshot;
+      if (target.role === 'customer' || target.role === 'supplier') {
+        const flags = await (input.resolveFlags ?? resolvePartyLedgerMainLoaderSource)(input.companyId);
+        assertUnifiedMainLoaderSource(effectivePartyLedgerMainLoaderSource(flags));
+        const loaded = await (input.loadParty ?? loadPartyLedgerUnifiedMain)({
+          companyId: input.companyId,
+          contactId: target.entityId,
+          partyType: target.role,
+          dateFrom: input.dateFrom,
+          dateTo: input.dateTo,
+          mode: 'effective',
+          showReversals: false,
+          partyName: target.label,
+          branchScope: scopeChoice.branchId,
+        });
+        built = fromParty(loaded, scopeChoice);
+      } else if (target.role === 'worker') {
+        const entries = await accountingService.getWorkerPartyGlJournalLedger(
+          target.entityId,
+          input.companyId,
+          scopeChoice.branchId ?? undefined,
+          input.dateFrom,
+          input.dateTo,
+        );
+        built = fromAccountEntries(entries, scopeChoice, 'getWorkerPartyGlJournalLedger');
+      } else {
+        const entries = await accountingService.getAccountLedger(
+          target.entityId,
+          input.companyId,
+          input.dateFrom,
+          input.dateTo,
+          scopeChoice.branchId ?? undefined,
+        );
+        built = fromAccountEntries(entries, scopeChoice, `getAccountLedger:${target.role}`);
       }
-      setResult(loaded);
-      ticket.commit();
+      if (!stillCurrent()) return;
+      const check = rowsMatchRequestedBranch(built.rows, scopeChoice);
+      if (!check.ok) {
+        setError(`Statement included another branch (${check.foreign.join(', ')}). Nothing was shown or exported.`);
+        return;
+      }
+      writeStatementCache(cache, key, built, now(), input.companyId, input.userId ?? null);
+      if (!ticket.commit()) return;
+      setSnapshot(built);
     } catch (err) {
-      if (seq.current !== Number(requestId.replace('stmt-', ''))) return;
+      if (!stillCurrent()) return;
       setError(err instanceof Error ? err.message : 'Could not load the statement');
     } finally {
-      if (seq.current === Number(requestId.replace('stmt-', ''))) setLoading(false);
+      if (sessionRef.current.requestId === requestId || !sessionRef.current.open) setLoading(false);
     }
-  }, [input.companyId, input.branchId, input.dateFrom, input.dateTo, dataset.beginFetch]);
+  }, [input, scopeChoice.branchId, scopeChoice.allBranches, scopeChoice.label, dataset.beginFetch, now]);
 
   const open = useCallback((target: StatementTarget) => {
     if (!input.companyId) return;
-    setSession(openQuickView(target, input.companyId));
-    void load(target);
+    void load(target, false);
   }, [input.companyId, load]);
 
   const close = useCallback(() => {
-    setSession((current) => ({ ...current, open: false, requestId: null }));
+    seq.current += 1;
+    setSession((current) => {
+      const next = { ...current, open: false, requestId: null, generation: current.generation + 1 };
+      sessionRef.current = next;
+      return next;
+    });
   }, []);
 
-  const scope: ExportScope | undefined = dataset.scope;
+  const scope: ExportScope | undefined = snapshot && dataset.scope ? dataset.scope : undefined;
 
-  return { session, loading, error, result, scope, open, close, retry: () => { if (session.target) void load(session.target); } };
+  return {
+    session,
+    loading,
+    error,
+    result: snapshot,
+    scope,
+    scopeLabel: snapshot?.scope.label ?? scopeChoice.label,
+    open,
+    close,
+    retry: () => { if (session.target) void load(session.target, true); },
+    refresh: () => { if (session.target) void load(session.target, true); },
+  };
 }
+
+export type { StatementKind, StatementTarget };

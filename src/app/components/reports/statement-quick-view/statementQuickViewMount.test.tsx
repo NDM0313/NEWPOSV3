@@ -56,7 +56,10 @@ function ParentReport() {
         id="close"
         onClick={() => {
           const parent = { filters, page, rows: ['kept'] as const };
-          const closed = closeQuickView(parent, openQuickView({ entityId: 'c1', role: 'customer', label: 'Ali' }, 'co'));
+          const closed = closeQuickView(parent, openQuickView(
+            { entityId: 'c1', role: 'customer', label: 'Ali' },
+            { companyId: 'co', branchId: null, dateFrom: '2026-01-01', dateTo: '2026-01-31', userId: null, generation: 1 },
+          ));
           if (closed.parent !== parent) throw new Error('parent snapshot was replaced');
           setOpen(false);
         }}
