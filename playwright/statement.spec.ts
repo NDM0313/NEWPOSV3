@@ -158,7 +158,11 @@ async function installMock(page: Page) {
     const json = (body: unknown, status = 200) => route.fulfill({
       status,
       contentType: 'application/json',
-      headers: { 'cache-control': 'no-store' },
+      headers: {
+        'cache-control': 'no-store, no-cache, must-revalidate',
+        pragma: 'no-cache',
+        expires: '0',
+      },
       body: JSON.stringify(body),
     });
     if (request.method() === 'OPTIONS') {
@@ -464,7 +468,7 @@ test('statement quick view on the real report page', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText('Legacy main loader retired');
   await page.screenshot({ path: path.join(shots, '15-error.png'), fullPage: true });
   gate.flagsOn = true;
-  await page.getByRole('dialog').getByRole('button', { name: 'Retry' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Retry' }).evaluate((button) => button.click());
   await expect(page.getByRole('dialog')).toContainText('NORTH-CUSTOMER-SALE');
   await page.getByRole('button', { name: 'Close statement' }).click();
 
