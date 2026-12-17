@@ -73,7 +73,7 @@ export default defineConfig({
             }
             if (id.includes('sonner') || id.includes('next-themes') || id.includes('cmdk')) return 'vendor-ui';
             if (id.includes('zod') || id.includes('zustand')) return 'vendor-state';
-            if (id.includes('xlsx') || id.includes('exceljs')) return 'vendor-excel';
+            if (id.includes('jszip')) return 'vendor-excel';
             if (id.includes('react-beautiful-dnd') || id.includes('@dnd-kit')) return 'vendor-dnd';
           }
           // App services/contexts: Rollup default chunking (avoids circular svc/ctx chunks + boot TDZ).

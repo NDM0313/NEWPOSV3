@@ -22,7 +22,7 @@ import { cn } from '@/app/components/ui/utils';
 import { toast } from 'sonner';
 import { useSupabase } from '@/app/context/SupabaseContext';
 import { accountingService, type AccountLedgerEntry } from '@/app/services/accountingService';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 
 // ============================================
 // 🎯 TYPES
@@ -326,22 +326,24 @@ export const UnifiedLedgerView: React.FC<LedgerViewProps> = ({
     toast.success('Print dialog opened');
   };
 
+  const ledgerFileBase = `ledger-${entityType}-${(entityName || 'party').replace(/\s+/g, '_')}`;
+
   const handleExportPDF = () => {
-    const data = buildExportPayload();
-    exportToPDF(data, `ledger-${entityType}-${(entityName || 'party').replace(/\s+/g, '_')}`);
-    toast.success('PDF prepared — use the print dialog to save as PDF');
+    void exportToPDF(buildExportPayload(), ledgerFileBase)
+      .then(() => toast.success('Ledger PDF file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportExcel = () => {
-    const data = buildExportPayload();
-    exportToExcel(data, `ledger-${entityType}-${(entityName || 'party').replace(/\s+/g, '_')}`);
-    toast.success('Spreadsheet download started');
+    void exportToExcel(buildExportPayload(), ledgerFileBase)
+      .then(() => toast.success('Ledger Excel file downloaded (.xlsx)'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportCsv = () => {
-    const data = buildExportPayload();
-    exportToCSV(data, `ledger-${entityType}-${(entityName || 'party').replace(/\s+/g, '_')}`);
-    toast.success('CSV download started');
+    void exportToCSV(buildExportPayload(), ledgerFileBase)
+      .then(() => toast.success('Ledger CSV file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const idInvalid = Boolean(entityId && !isUuid(entityId));

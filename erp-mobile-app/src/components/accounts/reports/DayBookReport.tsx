@@ -149,6 +149,8 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
   const [roznamcha, setRoznamcha] = useState<RoznamchaResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelNote, setExcelNote] = useState<string | null>(null);
 
   const [selectedEntry, setSelectedEntry] = useState<DayBookJournalEntry | null>(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
@@ -406,6 +408,62 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
     !loading &&
     (mode === 'cash' ? filteredRozRows.length === 0 : journalEntries.length === 0);
 
+  const downloadExcel = async () => {
+    if (excelBusy || !companyId) return;
+    setExcelBusy(true);
+    setExcelNote(null);
+    try {
+      const { downloadMobileTable } = await import('../../../utils/tabularDownload');
+      const scope = { activeCompanyId: companyId, datasetCompanyId: companyId };
+      if (mode === 'cash') {
+        if (!roznamcha) throw new Error('Roznamcha is not loaded.');
+        await downloadMobileTable({
+          title: `Roznamcha ${range.from} to ${range.to}`,
+          subtitle: 'Same filtered rows as this screen. Payments cash book.',
+          sheetName: 'Roznamcha',
+          scope,
+          headers: ['Date', 'Ref', 'Details', 'Account', 'Cash In', 'Cash Out', 'Balance'],
+          columns: [
+            { text: true }, { text: true }, { text: true }, { text: true },
+            { number: true, decimals: 2 }, { number: true, decimals: 2 }, { number: true, decimals: 2 },
+          ],
+          rows: [
+            ['Opening', '', 'Opening Balance', '', '', '', roznamcha.summary.openingBalance],
+            ...filteredRozRows.map((r) => [
+              r.date,
+              roznamchaRefDisplay(r),
+              r.details || '',
+              r.accountName || r.accountLabel || '',
+              r.cashIn ?? '',
+              r.cashOut ?? '',
+              r.runningBalance ?? '',
+            ]),
+            ['Closing', '', 'Closing Balance', '', roznamcha.summary.cashIn, roznamcha.summary.cashOut, roznamcha.summary.closingBalance],
+          ],
+        }, 'Roznamcha', 'xlsx');
+      } else {
+        await downloadMobileTable({
+          title: `Day Book ${range.from} to ${range.to}`,
+          sheetName: 'Day Book',
+          scope,
+          headers: ['When', 'Reference', 'Description', 'Debit', 'Credit'],
+          rows: journalEntries.map((e) => [
+            e.createdAt,
+            displayReferenceNumber(e.entryNo, e.referenceType),
+            e.description || '',
+            e.debit,
+            e.credit,
+          ]),
+        }, 'DayBook', 'xlsx');
+      }
+      setExcelNote('Excel file downloaded (.xlsx). Nothing was sent.');
+    } catch (err) {
+      setExcelNote(err instanceof Error ? err.message : 'Excel export failed');
+    } finally {
+      setExcelBusy(false);
+    }
+  };
+
   const liquidityChips: { id: AccountFilter; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'cash', label: 'Cash' },
@@ -456,6 +514,18 @@ export function DayBookReport({ onBack, companyId, branchId, user, reportRefresh
             </button>
           </div>
         ) : null}
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void downloadExcel()}
+            disabled={excelBusy || loading}
+            aria-busy={excelBusy}
+            className="px-3 py-1.5 rounded-full text-xs font-medium bg-white/10 text-white disabled:opacity-50"
+          >
+            {excelBusy ? 'Preparing Excel…' : 'Excel (.xlsx)'}
+          </button>
+          {excelNote ? <span className="text-[11px] text-white/80">{excelNote}</span> : null}
+        </div>
       </ReportHeader>
 
       {mode === 'cash' && (

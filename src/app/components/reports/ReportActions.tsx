@@ -1,22 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from "../ui/button";
 import { Printer, FileText, FileSpreadsheet, MessageCircle, Columns3 } from 'lucide-react';
 import { cn } from "../ui/utils";
 import { DocumentPreviewButton } from '@/app/components/shared/DocumentPreviewButton';
 import type { DocumentType } from '@/app/services/pdfExportService';
 import type { ColumnsManagerConfig } from '@/app/components/ui/list-toolbar';
+import { isExportInProgress } from '@/app/utils/exportUtils';
 
 interface ReportActionsProps {
   title?: string;
-  onPrint?: () => void;
-  onPdf?: () => void;
+  onPrint?: () => void | Promise<void>;
+  onPdf?: () => void | Promise<void>;
   /** When set, PDF button opens WYSIWYG preview instead of onPdf. */
-  onOpenPdfPreview?: () => void;
+  onOpenPdfPreview?: () => void | Promise<void>;
   /** When set, Preview button uses this instead of cloning previewContentRef directly. */
-  onPreview?: () => void;
-  onExcel?: () => void;
-  onCsv?: () => void;
-  onWhatsapp?: () => void;
+  onPreview?: () => void | Promise<void>;
+  onExcel?: () => void | Promise<void>;
+  onCsv?: () => void | Promise<void>;
+  onWhatsapp?: () => void | Promise<void>;
   className?: string;
   /** When set with previewContentRef, shows WYSIWYG PDF preview before print. */
   previewContentRef?: React.RefObject<HTMLElement | null>;
@@ -51,7 +53,26 @@ export const ReportActions = ({
   const handlePreview = onPreview ?? onOpenPdfPreview;
   const showLegacyPreview = Boolean(previewContentRef && previewDocumentType && !handlePreview);
   const [columnVisibilityOpen, setColumnVisibilityOpen] = useState(false);
+  const [busy, setBusy] = useState<null | 'excel' | 'csv' | 'pdf'>(null);
   const columnsRef = useRef<HTMLDivElement>(null);
+
+  const runExport = (kind: 'excel' | 'csv' | 'pdf', fn?: () => void | Promise<void>) => {
+    if (!fn || busy) return;
+    setBusy(kind);
+    void Promise.resolve()
+      .then(() => fn())
+      .then(() => {
+        if (kind === 'excel') toast.success('Excel file downloaded (.xlsx)');
+        if (kind === 'csv') toast.success('CSV file downloaded');
+        if (kind === 'pdf' && !onOpenPdfPreview) toast.success('PDF file downloaded');
+      })
+      .catch((err: unknown) => {
+        if (!isExportInProgress(err)) {
+          toast.error(err instanceof Error ? err.message : 'Export failed');
+        }
+      })
+      .finally(() => setBusy(null));
+  };
 
   useEffect(() => {
     if (!columnVisibilityOpen) return;
@@ -154,33 +175,38 @@ export const ReportActions = ({
         <Button 
           variant="outline" 
           size="sm" 
-          onClick={handlePdf}
-          disabled={!handlePdf || pdfLoading}
+          onClick={() => (onOpenPdfPreview ? onOpenPdfPreview() : runExport('pdf', onPdf))}
+          disabled={!handlePdf || pdfLoading || busy !== null}
+          aria-busy={busy === 'pdf'}
           className="border-border text-muted-foreground hover:text-foreground hover:bg-muted gap-2"
         >
           <FileText size={16} className="text-red-400" />
-          <span className="hidden sm:inline">{pdfLoading ? 'Loading…' : 'PDF'}</span>
+          <span className="hidden sm:inline">{pdfLoading || busy === 'pdf' ? 'Preparing…' : onOpenPdfPreview ? 'Preview PDF' : 'Download PDF'}</span>
         </Button>
         
         <Button 
           variant="outline" 
           size="sm" 
-          onClick={onExcel}
+          onClick={() => runExport('excel', onExcel)}
+          disabled={!onExcel || busy !== null}
+          aria-busy={busy === 'excel'}
           className="border-border text-muted-foreground hover:text-foreground hover:bg-muted gap-2"
         >
           <FileSpreadsheet size={16} className="text-[var(--erp-money-positive)]" />
-          <span className="hidden sm:inline">Excel</span>
+          <span className="hidden sm:inline">{busy === 'excel' ? 'Preparing…' : 'Excel (.xlsx)'}</span>
         </Button>
 
         {onCsv && (
           <Button
             variant="outline"
             size="sm"
-            onClick={onCsv}
+            onClick={() => runExport('csv', onCsv)}
+            disabled={busy !== null}
+            aria-busy={busy === 'csv'}
             className="border-border text-muted-foreground hover:text-foreground hover:bg-muted gap-2"
           >
             <FileText size={16} className="text-cyan-400" />
-            <span className="hidden sm:inline">CSV</span>
+            <span className="hidden sm:inline">{busy === 'csv' ? 'Preparing…' : 'CSV'}</span>
           </Button>
         )}
         

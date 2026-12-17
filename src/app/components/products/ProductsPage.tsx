@@ -39,7 +39,7 @@ import { AdjustStockDialog } from './AdjustStockDialog';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/app/utils/formatCurrency';
 import { rankProductSearchHit, preferExactSkuHits, PRODUCT_SEARCH_RESULT_CAP } from '@/app/utils/productSearchRank';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1152,7 +1152,7 @@ export const ProductsPage = () => {
                 }),
                 title: 'Products'
               };
-              try { exportToCSV(data, 'products'); toast.success('Products exported as CSV'); } catch (e) { toast.error('Export failed'); }
+              void exportToCSV(data, 'products').then(() => toast.success('Products CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
             },
             onExportExcel: () => {
               const data: ExportData = {
@@ -1164,7 +1164,7 @@ export const ProductsPage = () => {
                 }),
                 title: 'Products'
               };
-              try { exportToExcel(data, 'products'); toast.success('Products exported as Excel'); } catch (e) { toast.error('Export failed'); }
+              void exportToExcel(data, 'products').then(() => toast.success('Products Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
             },
             onExportPDF: () => {
               const data: ExportData = {
@@ -1176,7 +1176,7 @@ export const ProductsPage = () => {
                 }),
                 title: 'Products'
               };
-              try { exportToPDF(data, 'products'); toast.success('PDF opened for print'); } catch (e) { toast.error('Export failed'); }
+              void exportToPDF(data, 'products').then(() => toast.success('Products PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
             }
           }}
         />

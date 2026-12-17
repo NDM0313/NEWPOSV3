@@ -33,7 +33,7 @@ import { saleService } from '@/app/services/saleService';
 import { studioProductionService } from '@/app/services/studioProductionService';
 import { convertFromSupabaseSale } from '@/app/context/SalesContext';
 import { ViewSaleDetailsDrawer } from '@/app/components/sales/ViewSaleDetailsDrawer';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 import { getStudioDeadlineFromNotes, parseStudioDeadlineFromNotes } from '@/app/utils/studioDeadlineNotes';
 import { getSaleDisplayNumber } from '@/app/lib/documentDisplayNumbers';
 import { allStagesCompleted, getStudioListBadge } from '@/app/lib/studioOrderDisplay';
@@ -437,30 +437,21 @@ export const StudioSalesListNew = () => {
   }, [filteredSales]);
 
   const handleExportCSV = () => {
-    try {
-      exportToCSV(getExportData(), 'studio_sales');
-      toast.success('CSV exported successfully');
-    } catch (e) {
-      toast.error('Export failed');
-    }
+    void exportToCSV(getExportData(), 'studio_sales')
+      .then(() => toast.success('Studio sales CSV file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportExcel = () => {
-    try {
-      exportToExcel(getExportData(), 'studio_sales');
-      toast.success('Excel exported successfully');
-    } catch (e) {
-      toast.error('Export failed');
-    }
+    void exportToExcel(getExportData(), 'studio_sales')
+      .then(() => toast.success('Studio sales Excel file downloaded (.xlsx)'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportPDF = () => {
-    try {
-      exportToPDF(getExportData(), 'studio_sales');
-      toast.success('PDF opened for print');
-    } catch (e) {
-      toast.error('Export failed');
-    }
+    void exportToPDF(getExportData(), 'studio_sales')
+      .then(() => toast.success('Studio sales PDF file downloaded'))
+      .catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   if (loading) {

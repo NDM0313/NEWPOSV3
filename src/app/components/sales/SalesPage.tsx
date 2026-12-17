@@ -94,7 +94,7 @@ import { ViewPaymentsModal, type InvoiceDetails, type Payment } from './ViewPaym
 import { AttachmentViewer } from '@/app/components/shared/AttachmentViewer';
 import { SaleReturnPrintLayout } from '@/app/components/shared/SaleReturnPrintLayout';
 import { toast } from 'sonner';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 import { useCheckPermission } from '@/app/hooks/useCheckPermission';
 import { getEffectiveSaleStatus, getSaleStatusBadgeConfig, DEFAULT_SALE_BADGE, isPaymentClosedForSale, canAddPaymentToSale, saleLifecycleHidesPaymentColumns } from '@/app/utils/statusHelpers';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
@@ -2024,7 +2024,7 @@ export const SalesPage = () => {
               rows: sortedSales.map(s => [s.invoiceNo, s.date, s.customerName, s.contactNumber || '', s.location || '', s.itemsCount, s.subtotal, getSaleBillableAmount(s), s.paid, s.due, s.paymentStatus, s.paymentMethod || '']),
               title: 'Sales'
             };
-            try { exportToCSV(data, 'sales'); toast.success('Sales exported as CSV'); } catch (e) { toast.error('Export failed'); }
+            void exportToCSV(data, 'sales').then(() => toast.success('Sales CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
           onExportExcel: () => {
             const data: ExportData = {
@@ -2032,15 +2032,16 @@ export const SalesPage = () => {
               rows: sortedSales.map(s => [s.invoiceNo, s.date, s.customerName, s.contactNumber || '', s.location || '', s.itemsCount, s.subtotal, getSaleBillableAmount(s), s.paid, s.due, s.paymentStatus, s.paymentMethod || '']),
               title: 'Sales'
             };
-            try { exportToExcel(data, 'sales'); toast.success('Sales exported as Excel'); } catch (e) { toast.error('Export failed'); }
+            void exportToExcel(data, 'sales').then(() => toast.success('Sales Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
           onExportPDF: () => {
             const data: ExportData = {
               headers: ['Invoice #', 'Date', 'Customer', 'Contact', 'Location', 'Items', 'Subtotal', 'Total', 'Paid', 'Due', 'Payment Status', 'Payment Method'],
               rows: sortedSales.map(s => [s.invoiceNo, s.date, s.customerName, s.contactNumber || '', s.location || '', s.itemsCount, s.subtotal, getSaleBillableAmount(s), s.paid, s.due, s.paymentStatus, s.paymentMethod || '']),
-              title: 'Sales'
+              title: 'Sales',
+              orientation: 'landscape',
             };
-            try { exportToPDF(data, 'sales'); toast.success('PDF opened for print'); } catch (e) { toast.error('Export failed'); }
+            void exportToPDF(data, 'sales').then(() => toast.success('Sales PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           }
         }}
       />

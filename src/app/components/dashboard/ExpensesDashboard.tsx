@@ -55,7 +55,7 @@ import { Building2, Zap, Users, ShoppingCart, Briefcase, Utensils, Car, Wallet, 
 import { ListToolbar } from '../ui/list-toolbar';
 import { DatePicker } from '../ui/DatePicker';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 import { useExpenses } from '../../context/ExpenseContext';
 import { useAccounting } from '../../context/AccountingContext';
 import { useSupabase } from '../../context/SupabaseContext';
@@ -728,15 +728,15 @@ export const ExpensesDashboard = () => {
   });
 
   const handleExportCSV = () => {
-    try { exportToCSV(getExportData(), 'expenses'); toast.success('Expenses exported as CSV'); } catch (e) { toast.error('Export failed'); }
+    void exportToCSV(getExportData(), 'expenses').then(() => toast.success('Expenses CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportExcel = () => {
-    try { exportToExcel(getExportData(), 'expenses'); toast.success('Expenses exported as Excel'); } catch (e) { toast.error('Export failed'); }
+    void exportToExcel(getExportData(), 'expenses').then(() => toast.success('Expenses Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   const handleExportPDF = () => {
-    try { exportToPDF(getExportData(), 'expenses'); toast.success('PDF opened for print'); } catch (e) { toast.error('Export failed'); }
+    void exportToPDF(getExportData(), 'expenses').then(() => toast.success('Expenses PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
   };
 
   return (

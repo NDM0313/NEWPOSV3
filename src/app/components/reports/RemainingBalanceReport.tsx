@@ -9,12 +9,10 @@ import { Button } from '@/app/components/ui/button';
 import { Input } from '@/app/components/ui/input';
 import { useSupabase } from '@/app/context/SupabaseContext';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
-import { exportToPDF, exportToExcel } from '@/app/utils/exportUtils';
-import { toast } from 'sonner';
+import { exportToPDF, exportToExcel, exportToCSV } from '@/app/utils/exportUtils';
 import { ReportActions } from './ReportActions';
 import {
   loadRemainingBalanceReport,
-  remainingBalanceToCsv,
   type RemainingBalanceRow,
 } from '@/app/services/remainingBalanceReportService';
 
@@ -67,21 +65,6 @@ export function RemainingBalanceReport({ branchId }: Props) {
     [rows]
   );
 
-  const exportCsv = () => {
-    try {
-      const csv = remainingBalanceToCsv(rows);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `remaining-balance-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'CSV export failed');
-    }
-  };
-
   const exportPayload = useMemo(
     () => ({
       title: 'Remaining Balance Report',
@@ -90,29 +73,20 @@ export function RemainingBalanceReport({ branchId }: Props) {
         r.name,
         r.contactCode || '',
         r.contactType,
-        formatCurrency(r.receivableDue),
-        formatCurrency(r.payableDue),
-        formatCurrency(r.netFollowUp),
+        r.receivableDue,
+        r.payableDue,
+        r.netFollowUp,
       ]),
+      scope: companyId
+        ? { activeCompanyId: companyId, datasetCompanyId: companyId }
+        : undefined,
     }),
-    [rows, formatCurrency]
+    [rows, companyId]
   );
 
-  const handleExportPdf = () => {
-    try {
-      exportToPDF(exportPayload, 'remaining-balance');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'PDF export failed');
-    }
-  };
-
-  const handleExportExcel = () => {
-    try {
-      exportToExcel(exportPayload, 'remaining-balance');
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Excel export failed');
-    }
-  };
+  const exportCsv = () => exportToCSV(exportPayload, 'remaining-balance');
+  const handleExportPdf = () => exportToPDF(exportPayload, 'remaining-balance');
+  const handleExportExcel = () => exportToExcel(exportPayload, 'remaining-balance');
 
   return (
     <div className="space-y-4">

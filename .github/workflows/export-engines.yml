@@ -1,0 +1,26 @@
+name: Export engines
+
+on:
+  pull_request:
+  push:
+    paths:
+      - 'src/app/export/**'
+      - 'src/app/utils/exportUtils.ts'
+      - 'src/app/services/pdfExportService.ts'
+      - 'src/app/services/documentShareService.ts'
+      - '.github/workflows/export-engines.yml'
+
+jobs:
+  spreadsheet-pdf-csv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Export engine tests
+        run: npm run test:export

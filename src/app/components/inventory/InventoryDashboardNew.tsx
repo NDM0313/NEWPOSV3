@@ -17,7 +17,7 @@ import { productService } from '../../services/productService';
 import { inventoryService, createStockTransfer, InventoryOverviewRow, InventoryMovementRow } from '../../services/inventoryService';
 import { branchService } from '@/app/services/branchService';
 import { toast } from 'sonner';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 import { FullStockLedgerView } from '../products/FullStockLedgerView';
 import { StockAdjustmentDrawer } from './StockAdjustmentDrawer';
 import { ListToolbar } from '../ui/list-toolbar';
@@ -710,7 +710,7 @@ export const InventoryDashboardNew = () => {
                       : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                   );
                   const data: ExportData = { headers, rows, title: 'Inventory Overview' };
-                  try { exportToCSV(data, 'inventory-overview'); toast.success('Inventory exported as CSV'); } catch (e) { toast.error('Export failed'); }
+                  void exportToCSV(data, 'inventory-overview').then(() => toast.success('Inventory CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
                 },
                 onExportExcel: () => {
                   const headers = enablePacking ? ['Product', 'SKU', 'Category', 'Stock', 'Unit', 'Avg Cost', 'Selling Price', 'Stock Value', 'Movement', 'Status'] : ['Product', 'SKU', 'Category', 'Stock', 'Avg Cost', 'Selling Price', 'Stock Value', 'Movement', 'Status'];
@@ -720,7 +720,7 @@ export const InventoryDashboardNew = () => {
                       : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                   );
                   const data: ExportData = { headers, rows, title: 'Inventory Overview' };
-                  try { exportToExcel(data, 'inventory-overview'); toast.success('Inventory exported as Excel'); } catch (e) { toast.error('Export failed'); }
+                  void exportToExcel(data, 'inventory-overview').then(() => toast.success('Inventory Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
                 },
                 onExportPDF: () => {
                   const headers = enablePacking ? ['Product', 'SKU', 'Category', 'Stock', 'Unit', 'Avg Cost', 'Selling Price', 'Stock Value', 'Movement', 'Status'] : ['Product', 'SKU', 'Category', 'Stock', 'Avg Cost', 'Selling Price', 'Stock Value', 'Movement', 'Status'];
@@ -730,7 +730,7 @@ export const InventoryDashboardNew = () => {
                       : [p.name, p.sku, p.category, p.stock, p.avgCost, p.sellingPrice, p.stockValue, p.movement, p.status]
                   );
                   const data: ExportData = { headers, rows, title: 'Inventory Overview' };
-                  try { exportToPDF(data, 'inventory-overview'); toast.success('PDF opened for print'); } catch (e) { toast.error('Export failed'); }
+                  void exportToPDF(data, 'inventory-overview').then(() => toast.success('Inventory PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
                 },
               }}
             />

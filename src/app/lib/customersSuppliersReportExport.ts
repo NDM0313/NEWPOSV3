@@ -4,7 +4,10 @@ import {
   rowsToExportData,
 } from '@/app/services/customersSuppliersReportService';
 import type { CustomersSuppliersTotals } from '@/app/lib/customersSuppliersReportLogic';
-import { exportToCSV } from '@/app/utils/exportUtils';
+import { buildXlsxBlob } from '@/app/export/xlsxEngine';
+import { downloadBlob } from '@/app/export/downloadBlob';
+import { safeExportFilename } from '@/app/export/filename';
+import { exportToCSV, type ExportData } from '@/app/utils/exportUtils';
 
 export type CustomersSuppliersExportMeta = {
   title: string;
@@ -41,10 +44,9 @@ export async function exportCustomersSuppliersExcel(
   rows: CustomersSuppliersReportRow[],
   visibleKeys: CustomersSuppliersColumnKey[],
   totals: CustomersSuppliersTotals,
-  formatCurrency: (n: number) => string,
+  _formatCurrency: (n: number) => string,
   meta: CustomersSuppliersExportMeta
 ): Promise<void> {
-  const XLSX = await import('xlsx');
   const headers = visibleKeys.map((k) => CUSTOMERS_SUPPLIERS_COLUMN_LABELS[k]);
   const body = rows.map((r) =>
     visibleKeys.map((k) => {
@@ -58,10 +60,15 @@ export async function exportCustomersSuppliersExcel(
       return totals[k as keyof CustomersSuppliersTotals];
     })
   );
-  const sheet = XLSX.utils.aoa_to_sheet([[meta.title], [meta.periodLabel], [], headers, ...body]);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheet, 'Customers & Suppliers');
-  XLSX.writeFile(wb, `${meta.filenameBase}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const data: ExportData = {
+    title: meta.title,
+    subtitle: meta.periodLabel,
+    sheetName: 'Customers Suppliers',
+    headers,
+    rows: body,
+  };
+  const blob = await buildXlsxBlob(data);
+  downloadBlob(blob, safeExportFilename(meta.filenameBase, 'xlsx'));
 }
 
 export async function exportCustomersSuppliersPdf(

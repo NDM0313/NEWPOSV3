@@ -861,6 +861,27 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
 
   const exportData = {
     title: `Roznamcha ${dateFrom} to ${dateTo} – ${selectedBranchLabel}`,
+    subtitle: `Branch: ${selectedBranchLabel}. Payments and rental payments only. Same rows and totals as this screen.`,
+    sheetName: 'Roznamcha',
+    orientation: 'landscape' as const,
+    scope: companyId
+      ? {
+          activeCompanyId: companyId,
+          datasetCompanyId: companyId,
+          activeBranchId: effectiveBranchId,
+          datasetBranchId: effectiveBranchId,
+          branchRestricted: Boolean(effectiveBranchId),
+        }
+      : undefined,
+    columns: [
+      { text: true, width: 22 },
+      { text: true, width: 28 },
+      { text: true, width: 42 },
+      { text: true, width: 28 },
+      { number: true, decimals: 2, width: 14 },
+      { number: true, decimals: 2, width: 14 },
+      { number: true, decimals: 2, width: 16 },
+    ],
     headers: ['Date & Time', 'Ref / Journal', 'Details', 'Account', 'Cash In', 'Cash Out', 'Balance'],
     rows: data && displaySummary
       ? [
@@ -874,11 +895,12 @@ export const RoznamchaReport = ({ globalStartDate, globalEndDate }: RoznamchaRep
             refCol,
             meta ? `${roznamchaDetailsForDisplay(r)}\n${meta}` : roznamchaDetailsForDisplay(r),
             (r.accountName ?? r.accountLabel) || '—',
-            r.cashIn || '',
-            r.cashOut || '',
-            r.runningBalance,
+            r.cashIn ?? '',
+            r.cashOut ?? '',
+            r.runningBalance ?? '',
           ];
           }),
+          ['Closing', '—', 'Closing Balance', '—', displaySummary.cashIn, displaySummary.cashOut, displaySummary.closingBalance],
         ]
       : [],
   };

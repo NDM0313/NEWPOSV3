@@ -83,7 +83,7 @@ import {
   DialogFooter,
 } from '@/app/components/ui/dialog';
 import { toast } from 'sonner';
-import { exportToCSV, exportToExcel, exportToPDF, type ExportData } from '@/app/utils/exportUtils';
+import { exportToCSV, exportToExcel, exportToPDF, isExportInProgress, type ExportData } from '@/app/utils/exportUtils';
 import { useCheckPermission } from '@/app/hooks/useCheckPermission';
 import { useFormatCurrency } from '@/app/hooks/useFormatCurrency';
 import { useSettings } from '@/app/context/SettingsContext';
@@ -1915,7 +1915,7 @@ export const PurchasesPage = () => {
               rows: sortedPurchases.map(p => [p.poNo, p.date, p.supplier, p.supplierContact || '', p.reference || '', p.location, p.items, p.grandTotal, p.paymentDue, p.status, p.paymentStatus]),
               title: 'Purchases'
             };
-            try { exportToCSV(data, 'purchases'); toast.success('Purchases exported as CSV'); } catch (e) { toast.error('Export failed'); }
+            void exportToCSV(data, 'purchases').then(() => toast.success('Purchases CSV file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
           onExportExcel: () => {
             const data: ExportData = {
@@ -1923,7 +1923,7 @@ export const PurchasesPage = () => {
               rows: sortedPurchases.map(p => [p.poNo, p.date, p.supplier, p.supplierContact || '', p.reference || '', p.location, p.items, p.grandTotal, p.paymentDue, p.status, p.paymentStatus]),
               title: 'Purchases'
             };
-            try { exportToExcel(data, 'purchases'); toast.success('Purchases exported as Excel'); } catch (e) { toast.error('Export failed'); }
+            void exportToExcel(data, 'purchases').then(() => toast.success('Purchases Excel file downloaded (.xlsx)')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           },
           onExportPDF: () => {
             const data: ExportData = {
@@ -1931,7 +1931,7 @@ export const PurchasesPage = () => {
               rows: sortedPurchases.map(p => [p.poNo, p.date, p.supplier, p.supplierContact || '', p.reference || '', p.location, p.items, p.grandTotal, p.paymentDue, p.status, p.paymentStatus]),
               title: 'Purchases'
             };
-            try { exportToPDF(data, 'purchases'); toast.success('PDF opened for print'); } catch (e) { toast.error('Export failed'); }
+            void exportToPDF(data, 'purchases').then(() => toast.success('Purchases PDF file downloaded')).catch((e) => { if (!isExportInProgress(e)) toast.error('Export failed'); });
           }
         }}
       />

@@ -138,18 +138,18 @@ export const AccountLedgerView: React.FC<AccountLedgerViewProps> = ({
         title: `Account Ledger — ${accountCode ? accountCode + ' ' : ''}${accountName}`,
         headers: ['Date', 'Reference No', 'Description', 'Counter Account', 'Debit', 'Credit', 'Running Balance', 'Source'],
         rows: [
-          ['Opening Balance', '', '', '', '', '', formatCurrency(openingBalance), ''],
+          ['Opening Balance', '', '', '', '', '', openingBalance, ''],
           ...filteredEntries.map((e) => [
             format(new Date(e.date), 'dd MMM yyyy'),
             e.reference_number,
             e.description,
             e.counter_account || '—',
-            e.debit ? formatCurrency(e.debit) : '',
-            e.credit ? formatCurrency(e.credit) : '',
-            formatCurrency(e.running_balance),
+            e.debit,
+            e.credit,
+            e.running_balance,
             e.source_module,
           ]),
-          ['', '', 'Totals', '', formatCurrency(totalDebit), formatCurrency(totalCredit), formatCurrency(closingBalance), ''],
+          ['', '', 'Totals', '', totalDebit, totalCredit, closingBalance, ''],
         ],
       },
       `Ledger_${accountCode || accountName}_${format(new Date(), 'yyyyMMdd')}`

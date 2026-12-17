@@ -218,44 +218,26 @@ export function BalanceBasisGuidePage({ asOfDate, branchId }: Props) {
     };
   }, [filteredRows, filteredTotals, formatCurrency, asOfDate]);
 
-  const exportCsv = () => {
-    try {
-      const data = exportPayload;
-      if (!data) {
-        toast.error('No rows to export');
-        return;
-      }
-      exportToCSV(data, `balance-basis-guide-${asOfDate}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'CSV export failed');
-    }
+  const exportCsv = async () => {
+    if (!exportPayload) throw new Error('No rows to export');
+    await exportToCSV(exportPayload, `balance-basis-guide-${asOfDate}`);
   };
 
-  const handleExportPdf = () => {
-    if (!exportPayload) {
-      toast.error('No rows to export');
-      return;
-    }
+  const handleExportPdf = async () => {
+    if (!exportPayload) throw new Error('No rows to export');
     setExportBusy(true);
     try {
-      exportToPDF(exportPayload, `balance-basis-guide-${asOfDate}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'PDF export failed');
+      await exportToPDF(exportPayload, `balance-basis-guide-${asOfDate}`);
     } finally {
       setExportBusy(false);
     }
   };
 
-  const handleExportExcel = () => {
-    if (!exportPayload) {
-      toast.error('No rows to export');
-      return;
-    }
+  const handleExportExcel = async () => {
+    if (!exportPayload) throw new Error('No rows to export');
     setExportBusy(true);
     try {
-      exportToExcel(exportPayload, `balance-basis-guide-${asOfDate}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Excel export failed');
+      await exportToExcel(exportPayload, `balance-basis-guide-${asOfDate}`);
     } finally {
       setExportBusy(false);
     }

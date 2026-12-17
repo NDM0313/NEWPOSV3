@@ -15,7 +15,8 @@ import {
   DropdownMenuTrigger,
 } from '@/app/components/ui/dropdown-menu';
 import { documentShareService } from '@/app/services/documentShareService';
-import type { DocumentType } from '@/app/services/pdfExportService';
+import { exportElementToPdfBlob, type DocumentType } from '@/app/services/pdfExportService';
+import { toast } from 'sonner';
 import type { ThermalPaperSize } from '@/app/components/shared/invoice/ThermalReceiptLayout';
 import { PdfPreviewModal } from './PdfPreviewModal';
 
@@ -70,13 +71,42 @@ export const DocumentShareActions: React.FC<DocumentShareActionsProps> = ({
     title: reference ? `${documentType} ${reference}` : undefined,
   });
 
+  const shareFile = async (channel: 'whatsapp' | 'email') => {
+    if (downloading) return;
+    const subject = reference ? `${documentType} ${reference}` : documentType;
+    if (!contentRef?.current) {
+      toast.message('No document is ready to share. Nothing was sent.');
+      return;
+    }
+    setDownloading(true);
+    try {
+      const blob = await exportElementToPdfBlob(contentRef.current, { format });
+      const filename = `${documentType}${reference ? `_${reference}` : ''}.pdf`;
+      const result = await documentShareService.shareProducedFile({
+        blob,
+        filename,
+        mime: 'application/pdf',
+        title: subject,
+        text: shareMessage,
+        phone: sharePhone,
+        channel,
+      });
+      if (result.plan.action === 'cancelled') toast.message(result.plan.notice);
+      else if (result.plan.action === 'rejected') toast.error(result.plan.notice);
+      else toast.message(result.plan.notice);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Share failed');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const handleWhatsApp = () => {
-    documentShareService.shareViaWhatsApp(shareMessage, sharePhone);
+    void shareFile('whatsapp');
   };
 
   const handleEmail = () => {
-    const subject = reference ? `${documentType} ${reference}` : documentType;
-    documentShareService.shareViaEmail(subject, shareMessage);
+    void shareFile('email');
   };
 
   return (

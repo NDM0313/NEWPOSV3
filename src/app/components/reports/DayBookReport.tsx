@@ -596,6 +596,12 @@ export const DayBookReport = ({ onVoucherClick, onEditJournalEntry, globalStartD
     ]),
     // Day Book = journal lines (canonical GL), not Roznamcha (payments cash book). Title must not imply Roznamcha.
     title: `Journal Day Book ${dateFrom} to ${dateTo} – ${branchScopeLabel}`,
+    subtitle: `Branch: ${branchScopeLabel}. Journal lines for the selected range. Same rows as this screen.`,
+    sheetName: 'Day Book',
+    orientation: 'landscape' as const,
+    scope: companyId
+      ? { activeCompanyId: companyId, datasetCompanyId: companyId }
+      : undefined,
   };
 
   useEffect(() => {
