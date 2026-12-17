@@ -452,7 +452,9 @@ test('statement quick view on the real report page', async ({ page }) => {
   await page.screenshot({ path: path.join(shots, '14-share.png'), fullPage: true });
 
   gate.flagsOn = false;
-  await page.getByRole('dialog').getByRole('button', { name: 'Refresh' }).click();
+  const refresh = page.getByRole('dialog').getByRole('button', { name: 'Refresh' });
+  await refresh.evaluate((button) => button.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  await refresh.click();
   await expect(page.getByRole('dialog')).toContainText('Legacy main loader retired');
   await page.screenshot({ path: path.join(shots, '15-error.png'), fullPage: true });
   gate.flagsOn = true;
