@@ -5,10 +5,17 @@ import tailwindcss from '@tailwindcss/vite';
 
 const repoRoot = path.resolve(__dirname, '..');
 
+const fixtureSupabaseUrl = 'http://127.0.0.1:4179/supabase';
+const fixtureAnonKey = 'playwright-fixture-anon-key';
+
 export default defineConfig({
   root: __dirname,
   envDir: __dirname,
   publicDir: path.join(repoRoot, 'public'),
+  define: {
+    'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(fixtureSupabaseUrl),
+    'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(fixtureAnonKey),
+  },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

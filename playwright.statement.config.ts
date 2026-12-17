@@ -24,5 +24,9 @@ export default defineConfig({
     url: 'http://127.0.0.1:4179',
     reuseExistingServer: false,
     timeout: 120_000,
+    env: {
+      VITE_SUPABASE_URL: 'http://127.0.0.1:4179/supabase',
+      VITE_SUPABASE_ANON_KEY: 'playwright-fixture-anon-key',
+    },
   },
 });
