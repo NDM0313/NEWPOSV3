@@ -83,7 +83,7 @@ Active web Excel/CSV/PDF that called `exportToExcel` / `exportToCSV` / `exportTo
 | Reports dashboards and balance-basis guide | those pages | xlsx, csv, pdf | Real files. |
 | Rentals queue and financial trace and company backup | `rentalQueueUtils.ts`, `financialTraceExport.ts`, `backupExport.ts` | csv | CSV engine. |
 | Invoices, quotations, receipts, thermal | `PdfPreviewModal`, `DocumentShareActions`, `pdfExportService` | preview, print, thermal, pdf | Raster PDF kept. Share text no longer claims an attachment. |
-| Mobile Roznamcha / Day Book | `erp-mobile-app/.../DayBookReport.tsx` | xlsx plus existing PDF preview | New Excel button. PDF share cancel and honest fallback. |
+| Mobile Roznamcha / Day Book | `erp-mobile-app/.../DayBookReport.tsx` | xlsx plus existing PDF preview | New Excel button. Engines are copied under `erp-mobile-app/src/export` because the mobile image does not contain the web tree. PDF share cancel and honest fallback. |
 | Mobile other reports | `erp-mobile-app/src/components/accounts/reports/*` | PDF preview | Existing PDF share path, with the cancel and honesty fix in `pdfGenerator.ts`. |
 | PWA | same web bundle (`vite-plugin-pwa`) | same as web | No separate exporter. |
 

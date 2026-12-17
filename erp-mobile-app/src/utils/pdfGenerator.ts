@@ -2,7 +2,7 @@
 
 import { sharePdfToWhatsAppContact } from '../lib/erpWhatsApp';
 import { openWhatsAppShare, toWhatsAppWaMeDigits } from '../lib/phoneWhatsApp';
-import { honestShareText, isShareCancel } from '../../../src/app/export/sharePlan';
+import { honestShareText, isShareCancel } from '../export/sharePlan';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
