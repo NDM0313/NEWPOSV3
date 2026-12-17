@@ -1,87 +1,87 @@
 # Staging frontend handoff
 
-This is a runbook for a coding agent that already has access to an isolated staging host. It does not deploy anything. It does not ask for production secrets or unrestricted credentials. Production remains commit `b5c0ac94` on `https://erp.ndmcore.com`.
+This runbook is for an agent that already has a shell on a host that is not serving production. It does not deploy production. It does not ask for production secrets.
 
-## Candidate commits
+Do not run `deploy/ship-frontend.sh`. Do not run `docker compose -f deploy/docker-compose.prod.yml`. Do not retag or recreate `erp`, `erp-frontend:ci`, or `erp-frontend:prev`. Those names belong to the live frontend.
 
-| Pull request | Branch | Commit | Role |
-| --- | --- | --- | --- |
-| #41 | `cursor/unified-document-export-9081` | `123d44a8527bc62e926c9a29ccf729fe88d5c310` | Export engines |
-| #42 | `cursor/account-statement-quick-view-9081` | `git rev-parse origin/cursor/account-statement-quick-view-9081` | Statement quick view, stacked on #41 |
+Production remains commit `b5c0ac94` on `https://erp.ndmcore.com`.
 
-Deploy the #42 head only. It contains #41. Do not deploy `main`.
+## Candidate commit
 
-## Environment variable names
+Use the head of `cursor/account-statement-quick-view-9081` (PR #42). That branch contains PR #41 (`123d44a8527bc62e926c9a29ccf729fe88d5c310`). Do not deploy `main`.
 
-Set these on the staging build only. Do not paste values into git, chat, or this file.
+```bash
+SHA=$(git rev-parse origin/cursor/account-statement-quick-view-9081)
+```
 
-- `VITE_SUPABASE_URL` — staging API base, not the production host
-- `VITE_SUPABASE_ANON_KEY` — staging anon key
-- `VITE_BUILD_COMMIT` — the candidate SHA
-- `ERP_IMAGE` — optional override; default image name is `erp-frontend:ci`
+## Environment names only
 
-Do not set `VITE_UNIFIED_LEDGER_ENGINE_KILLED`. Do not copy `.env.production` from the live host onto a shared laptop.
+Set these for the staging build. Do not paste values into git or chat. Do not copy the production env file.
 
-## Isolation
+- `VITE_SUPABASE_URL` — a staging or read-only Supabase URL. Never the production API host.
+- `VITE_SUPABASE_ANON_KEY` — the anon key for that same staging project. Never the production anon key or the service-role key.
+- `VITE_BUILD_COMMIT` — `$SHA`
 
-- Use a staging hostname and a staging database project. Do not point the build at production Supabase.
-- Do not run migrations. Do not apply `proposals/company-logos-rls.sql`.
-- The frontend image only. `deploy/ship-frontend.sh` recreates the `erp` service with `--no-build --no-deps` and does not change other compose services.
-- Give the staging agent a deploy role that can build and recreate the staging `erp` container. It does not need production SSH, the production service-role key, or a shell on the live ERP host.
+Refuse to build if `VITE_SUPABASE_URL` contains `api.ndmcore.com`, `erp.ndmcore.com`, or `supabase.dincouture.pk`.
 
-## Disk and memory
+## Disk
 
-- Image build needs roughly 4 GB free disk for `node_modules`, the Vite build, and one Docker image.
-- Keep the previous image tag `erp-frontend:prev` until the check passes. That is one extra image, about the size of the frontend image.
-- The ship script tags the running image as `erp-frontend:prev` before recreating `erp`.
+The build needs about 4 GB free for `node_modules`, the Vite output, and one image tagged `erp-frontend:staging-$SHA`. Do not delete other images.
 
-## Build without migrations
+## Build
 
-From a clean checkout of the #42 head:
+No migrations. Do not run `npm run migrate` or anything under `migrations/`.
 
 ```bash
 git fetch origin
-git checkout <42-head-sha>
-export VITE_BUILD_COMMIT=<42-head-sha>
-# VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY come from the staging env file, not from this repo.
-docker build -f deploy/Dockerfile --build-arg VITE_SUPABASE_URL --build-arg VITE_SUPABASE_ANON_KEY --build-arg VITE_BUILD_COMMIT -t erp-frontend:ci .
+git checkout "$SHA"
+export VITE_BUILD_COMMIT="$SHA"
+docker build -f deploy/Dockerfile \
+  --build-arg VITE_SUPABASE_URL \
+  --build-arg VITE_SUPABASE_ANON_KEY \
+  --build-arg VITE_BUILD_COMMIT \
+  -t "erp-frontend:staging-$SHA" .
 ```
 
-Do not run `npm run migrate`, `scripts/run-migrations.js`, or any file under `migrations/`.
+## Run one extra container
 
-## Recreate only the staging frontend
-
-On the staging host, with the staging env file (not the production one):
+Pick a free port. Do not change firewall rules, cron, or tunnels that already exist.
 
 ```bash
-# Confirm the image id, then:
-bash deploy/ship-frontend.sh
+PORT=4180
+docker run -d --name erp-export-staging \
+  --publish 127.0.0.1:${PORT}:80 \
+  "erp-frontend:staging-$SHA"
 ```
 
-`deploy/ship-frontend.sh` changes to the repo root, requires `erp-frontend:ci` and `.env.production` (point that filename at the staging env on this host only), tags the running `erp-frontend` image as `erp-frontend:prev`, and runs:
+The publish address is `127.0.0.1` only. The container is not attached to the production compose project.
+
+## Access
+
+From the operator's machine, either:
 
 ```bash
-docker compose -f deploy/docker-compose.prod.yml --env-file .env.production up -d --no-build --force-recreate --no-deps erp
+ssh -L 4180:127.0.0.1:4180 <staging-user>@<staging-host>
 ```
 
-It does not check out git and it does not SSH. Do not run `.github/workflows/deploy-vps.yml` against production. That workflow's confirmation text `ship-reporting-frontend` targets the live VPS.
-
-## Read-only verification
-
-Follow `docs/accounting/EXPORT_SHARE_READONLY_STAGING_VERIFICATION.md`. SELECT and UI reads only. No inserts, updates, deletes, or RPC calls that post journals.
+or open the host over Tailscale and keep the bind on `127.0.0.1` of that Tailscale node. Do not publish the port on a public interface.
 
 ## Health
 
-- `docker ps` shows `erp` restarted after the ship.
-- The staging URL returns the app shell.
-- The built page source or the about/build marker contains `VITE_BUILD_COMMIT`.
-- A signed-in staging user can open Customers & Suppliers and a statement dialog. If the dialog errors, stop. Do not repair data.
-
-## Cleanup and rollback
-
 ```bash
-docker tag erp-frontend:prev erp-frontend:ci
-bash deploy/ship-frontend.sh
+docker inspect --format '{{.State.Status}}' erp-export-staging
+curl -fsS "http://127.0.0.1:${PORT}/" | head
 ```
 
-That restores the image that was running before this ship. If `erp-frontend:prev` is missing, rebuild from `b5c0ac94` with the staging env and run the ship script again. Do not delete the staging database. Do not touch production.
+Status must be `running`, and the response must be the app shell. Then follow `docs/accounting/EXPORT_SHARE_READONLY_STAGING_VERIFICATION.md` through the SSH or Tailscale path. Reads only. If the statement dialog errors, stop. Do not repair data.
+
+## Cleanup
+
+Remove only this container and this image. No `docker system prune`, no image prune, no firewall, port, cron, or tunnel edits.
+
+```bash
+docker rm -f erp-export-staging
+docker rmi "erp-frontend:staging-$SHA"
+```
+
+The live `erp` container and the `erp-frontend:ci` / `erp-frontend:prev` tags stay as they were.

@@ -48,6 +48,6 @@ jobs:
       - name: Hook and loader tests
         run: npm run test:statement-hook
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Statement browser tests
         run: npm run test:statement-browser

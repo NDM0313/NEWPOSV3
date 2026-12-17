@@ -30,8 +30,40 @@
         "metadata": {
           "actualWorkers": 1
         },
-        "id": "",
-        "name": "",
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "/agent/repos/NEWPOSV3/playwright",
+        "testIgnore": [],
+        "testMatch": [
+          "statement.spec.ts"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "/agent/repos/NEWPOSV3/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "firefox",
+        "name": "firefox",
+        "testDir": "/agent/repos/NEWPOSV3/playwright",
+        "testIgnore": [],
+        "testMatch": [
+          "statement.spec.ts"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "/agent/repos/NEWPOSV3/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "webkit",
+        "name": "webkit",
         "testDir": "/agent/repos/NEWPOSV3/playwright",
         "testIgnore": [],
         "testMatch": [
@@ -50,7 +82,7 @@
         "metadata": {
           "actualWorkers": 1
         },
-        "name": "",
+        "name": "chromium",
         "testDir": "/agent/repos/NEWPOSV3/playwright",
         "snapshotDir": "/agent/repos/NEWPOSV3/playwright",
         "testIgnore": [],
@@ -78,7 +110,85 @@
         "dependencies": [],
         "ignoreSnapshots": false,
         "webServer": [],
-        "__projectId": ""
+        "__projectId": "chromium"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/agent/repos/NEWPOSV3/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "firefox",
+        "testDir": "/agent/repos/NEWPOSV3/playwright",
+        "snapshotDir": "/agent/repos/NEWPOSV3/playwright",
+        "testIgnore": [],
+        "testMatch": "statement.spec.ts",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://127.0.0.1:4179",
+          "trace": "off",
+          "video": "off",
+          "screenshot": "off",
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "firefox",
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          }
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "webServer": [],
+        "__projectId": "firefox"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/agent/repos/NEWPOSV3/test-results",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "webkit",
+        "testDir": "/agent/repos/NEWPOSV3/playwright",
+        "snapshotDir": "/agent/repos/NEWPOSV3/playwright",
+        "testIgnore": [],
+        "testMatch": "statement.spec.ts",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://127.0.0.1:4179",
+          "trace": "off",
+          "video": "off",
+          "screenshot": "off",
+          "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "deviceScaleFactor": 2,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "webkit",
+          "screen": {
+            "width": 1792,
+            "height": 1120
+          }
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "webServer": [],
+        "__projectId": "webkit"
       }
     ],
     "quiet": false,
@@ -115,7 +225,11 @@
       "command": "npx vite --config playwright/vite.statement.config.ts",
       "url": "http://127.0.0.1:4179",
       "reuseExistingServer": false,
-      "timeout": 120000
+      "timeout": 120000,
+      "env": {
+        "VITE_SUPABASE_URL": "http://127.0.0.1:4179/supabase",
+        "VITE_SUPABASE_ANON_KEY": "playwright-fixture-anon-key"
+      }
     }
   },
   "suites": [
@@ -134,19 +248,78 @@
               "timeout": 180000,
               "annotations": [],
               "expectedStatus": "passed",
-              "projectId": "",
-              "projectName": "",
+              "projectId": "chromium",
+              "projectName": "chromium",
               "results": [
                 {
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 18994,
+                  "duration": 16375,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-12-17T13:24:21.054Z",
+                  "startTime": "2026-12-17T14:05:02.217Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox",
+              "projectName": "firefox",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 15488,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "PAGE Permission denied to access property \"print\" on cross-origin object\n"
+                    },
+                    {
+                      "text": "PAGE Permission denied to access property \"print\" on cross-origin object\n"
+                    },
+                    {
+                      "text": "PAGE Permission denied to access property \"print\" on cross-origin object\n"
+                    },
+                    {
+                      "text": "PAGE Permission denied to access property \"print\" on cross-origin object\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:05:23.480Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 180000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "webkit",
+              "projectName": "webkit",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 31575,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:06:17.410Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -154,9 +327,169 @@
               "status": "expected"
             }
           ],
-          "id": "763e1a9e76db107470e0-3ba2afba8416fb257271",
+          "id": "763e1a9e76db107470e0-6ed2f32a2535bd033701",
           "file": "statement.spec.ts",
-          "line": 243,
+          "line": 308,
+          "column": 1
+        },
+        {
+          "title": "the statement dialog fits phone, tablet, and desktop widths",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1932,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:05:18.688Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox",
+              "projectName": "firefox",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3496,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:05:39.353Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "webkit",
+              "projectName": "webkit",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3726,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:06:49.070Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "763e1a9e76db107470e0-931725e2072e96f11f20",
+          "file": "statement.spec.ts",
+          "line": 487,
+          "column": 1
+        },
+        {
+          "title": "financial reports open the account on the row",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "chromium",
+              "projectName": "chromium",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2453,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:05:20.622Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "firefox",
+              "projectName": "firefox",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4141,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:05:42.853Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            },
+            {
+              "timeout": 120000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "webkit",
+              "projectName": "webkit",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3287,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-12-17T14:06:52.800Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "763e1a9e76db107470e0-181af6ade88a3c82e638",
+          "file": "statement.spec.ts",
+          "line": 530,
           "column": 1
         }
       ]
@@ -164,9 +497,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-12-17T13:24:19.526Z",
-    "duration": 20722.883,
-    "expected": 1,
+    "startTime": "2026-12-17T14:05:00.916Z",
+    "duration": 115281.233,
+    "expected": 9,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0

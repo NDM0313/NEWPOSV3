@@ -438,8 +438,10 @@ test('statement quick view on the real report page', async ({ page }) => {
     window.setInterval(patch, 20);
   });
   await dialog.getByRole('button', { name: 'Print', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __statementPrinted?: boolean }).__statementPrinted === true)).toBe(true);
   await expect(page.getByTitle('Statement PDF preview')).toBeVisible();
+  if (test.info().project.name === 'chromium') {
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __statementPrinted?: boolean }).__statementPrinted === true)).toBe(true);
+  }
   await page.getByRole('button', { name: 'Close preview' }).click();
   const share = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'WhatsApp', exact: true }).click();
